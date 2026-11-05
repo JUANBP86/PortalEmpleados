@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Bandeja de Nómina | Talento Humano{% endblock %}
+{% block content %}
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">FO-TH-20 · NÓMINA</p>
+        <h1>Permisos para procesar</h1>
+        <p class="muted">Los soportes médicos no se muestran en esta bandeja.</p>
+    </div>
+    <a class="button button-secondary" href="{{ url_for('home') }}">Volver al inicio</a>
+</div>
+{% include "_queue_filters.html" %}
+<section class="request-list">
+    {% for item in permission_requests %}
+    <article class="request-card">
+        <div class="request-heading">
+            <h2>{{ item["employee_name"] }}</h2>
+            <span class="status-badge">
+                {{ "Pendiente de procesamiento" if item["status"] == "payroll_pending" else "Procesado" }}
+            </span>
+        </div>
+        <p class="muted">C.C. {{ item["employee_cedula"] }}
+            {% if item["employee_area"] %} · {{ item["employee_area"] }}{% endif %}
+            · {{ item["requested_date"] }}
+            · {{ item["start_time"] }}–{{ item["end_time"] }}
+            ({{ "%.2f"|format(item["duration_hours"]) }} horas)</p>
+        <p><strong>Tipo de permiso:</strong> {{ item["reason_type"] }}</p>
+        <p><strong>Descontable del salario:</strong>
+            {{ "Sí" if item["payroll_discount"] else "No" }}
+        </p>
+        <p><strong>Decisión TH:</strong> {{ item["reviewer_name"] or "—" }}
+            {% if item["hr_note"] %} · {{ item["hr_note"] }}{% endif %}
+        </p>
+        {% if item["status"] == "payroll_pending" %}
+        <form method="post" action="{{ url_for('process_payroll_permission', request_id=item['id']) }}" class="payroll-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label for="payroll-note-{{ item['id'] }}">Observación de Nómina (opcional)
+                <input id="payroll-note-{{ item['id'] }}" name="note" maxlength="1000">
+            </label>
+            <button class="button button-primary" type="submit">Marcar como procesado</button>
+        </form>
+        {% else %}
+        <p class="field-help">Procesó Nómina: {{ item["processor_name"] or "—" }}
+            {% if item["payroll_note"] %} · {{ item["payroll_note"] }}{% endif %}
+        </p>
+        {% endif %}
+    </article>
+    {% else %}
+    <section class="admin-link"><p class="muted">No hay permisos pendientes de procesamiento.</p></section>
+    {% endfor %}
+</section>
+{% endblock %}

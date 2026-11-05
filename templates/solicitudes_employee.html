@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}Solicitudes laborales | Talento Humano{% endblock %}
+{% block content %}
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">SERVICIOS PARA EMPLEADOS</p>
+        <h1>Solicitudes laborales</h1>
+        <p class="muted">Solicite una certificación laboral o el desprendible de un período de nómina.</p>
+    </div>
+    <a class="button button-secondary" href="{{ url_for('home') }}">Volver al inicio</a>
+</div>
+
+<section class="service-request-grid" aria-label="Crear una solicitud">
+    <article class="admin-link service-request-panel">
+        <h2>Certificación laboral</h2>
+        <p class="muted">Talento Humano preparará el documento y lo entregará en este portal.</p>
+        <form method="post" class="form-stack service-request-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="request_type" value="labor_certificate">
+            <label for="certificate-purpose">Uso o detalle de la solicitud (opcional)
+                <textarea id="certificate-purpose" name="purpose" maxlength="1000" rows="3"></textarea>
+            </label>
+            <label class="confirmation-label">
+                <input name="employee_confirmation" type="checkbox" value="yes" required>
+                Confirmo que los datos de esta solicitud son correctos.
+            </label>
+            <button class="button button-primary" type="submit">Solicitar certificación</button>
+        </form>
+    </article>
+
+    <article class="admin-link service-request-panel">
+        <h2>Desprendible de nómina</h2>
+        <p class="muted">Seleccione el período del desprendible que necesita.</p>
+        <form method="post" class="form-stack service-request-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="request_type" value="payslip">
+            <label for="payroll-month">Mes
+                <select id="payroll-month" name="payroll_month" required>
+                    <option value="">Seleccione un mes</option>
+                    {% for month in months %}
+                    <option value="{{ loop.index }}">{{ month }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label for="payroll-year">Año
+                <input id="payroll-year" name="payroll_year" type="number"
+                       min="2000" max="{{ current_year }}" value="{{ current_year }}" required>
+            </label>
+            <label class="confirmation-label">
+                <input name="employee_confirmation" type="checkbox" value="yes" required>
+                Confirmo que los datos de esta solicitud son correctos.
+            </label>
+            <button class="button button-primary" type="submit">Solicitar desprendible</button>
+        </form>
+    </article>
+</section>
+
+<section class="admin-link">
+    <h2>Mis solicitudes</h2>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr><th>Tipo</th><th>Detalle</th><th>Fecha</th><th>Estado</th><th>Documento</th></tr>
+            </thead>
+            <tbody>
+                {% for item in service_requests %}
+                <tr>
+                    <td>{{ "Certificación laboral" if item["request_type"] == "labor_certificate" else "Desprendible de nómina" }}</td>
+                    <td>
+                        {% if item["request_type"] == "payslip" %}
+                        {{ months[item["payroll_month"] - 1] }} {{ item["payroll_year"] }}
+                        {% else %}
+                        {{ item["purpose"] or "—" }}
+                        {% endif %}
+                    </td>
+                    <td>{{ item["created_at"] }}</td>
+                    <td>{{ "Pendiente de atención" if item["status"] == "pending" else "Documento disponible" }}</td>
+                    <td>
+                        {% if item["status"] == "completed" %}
+                        <a href="{{ url_for('employee_service_request_document', request_id=item['id']) }}">Descargar PDF</a>
+                        {% else %}—{% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="5">Todavía no tienes solicitudes laborales.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}

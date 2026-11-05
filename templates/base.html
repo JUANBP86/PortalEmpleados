@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#17324d">
+    <title>{% block title %}Portal de Talento Humano{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/portal.css', v=9) }}">
+</head>
+<body class="{% block body_class %}{% endblock %}">
+    <header class="topbar">
+        <a class="brand" href="{{ url_for('home') }}">
+            <img class="brand-logo" src="{{ url_for('static', filename='images/gotuplas-logo.png') }}"
+                 alt="GOTUPLAS">
+            <span class="brand-copy">
+                <span>Talento Humano</span>
+            </span>
+        </a>
+        {% if current_user %}
+        <a class="home-link" href="{{ url_for('home') }}" aria-label="Ir al inicio">Inicio</a>
+        <div class="account">
+            <span class="account-avatar" aria-hidden="true">{{ current_user["nombre"][0]|upper }}</span>
+            <span class="account-details">
+                <strong>{{ current_user["nombre"] }}</strong>
+                <span>{{ {"admin": "Administrador", "th": "Talento Humano", "employee": "Empleado", "payroll": "Nómina"}[current_user["role"]] }}</span>
+            </span>
+            <a class="account-password-link" href="{{ url_for('change_password') }}">
+                <span class="password-link-full">Cambiar contraseña</span>
+                <span class="password-link-short">Contraseña</span>
+            </a>
+            <form method="post" action="{{ url_for('logout') }}" class="logout-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button class="link-button" type="submit">Cerrar sesión</button>
+            </form>
+        </div>
+        {% endif %}
+    </header>
+    <main class="page">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+                <p class="notice notice-{{ category }}" role="status">
+                    <span class="notice-indicator" aria-hidden="true"></span>
+                    {{ message }}
+                </p>
+            {% endfor %}
+        {% endwith %}
+        {% block content %}{% endblock %}
+    </main>
+    <footer class="site-footer">
+        <span>GOTUPLAS <span aria-hidden="true">·</span> Portal interno de Talento Humano</span>
+        <span>Acceso seguro para colaboradores</span>
+    </footer>
+</body>
+</html>

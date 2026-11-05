@@ -1,0 +1,7 @@
+{
+  "task_id": "task-portal-visual-redesign",
+  "task_description": "Rediseño visual del portal de empleados Flask: corregir pesos de fuente inválidos, añadir variables CSS, mejorar tablas, topbar responsive, íconos SVG en módulos, logo en login, welcome-badge dinámico, variante admin-link-form, y mejorar contraste de status badges. Sin cambiar lógica Python/Flask.",
+  "status": "pending",
+  "feature_order": ["FEAT-001", "FEAT-002"],
+  "blocked_reason": null
+}

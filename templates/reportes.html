@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block title %}Reportes | Talento Humano{% endblock %}
+{% block content %}
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">TALENTO HUMANO · REPORTES</p>
+        <h1>Permisos e incapacidades</h1>
+        <p class="muted">Consulta y exportación de registros. No incluye certificados ni observaciones médicas.</p>
+    </div>
+    <a class="button button-secondary" href="{{ url_for('home') }}">Volver al inicio</a>
+</div>
+
+<section class="admin-link">
+    <h2>Filtros</h2>
+    <form method="get" action="{{ url_for('hr_reports') }}" class="report-filters">
+        <label for="desde">Desde
+            <input id="desde" name="desde" type="date" value="{{ date_from }}">
+        </label>
+        <label for="hasta">Hasta
+            <input id="hasta" name="hasta" type="date" value="{{ date_to }}">
+        </label>
+        <label for="tipo">Tipo de registro
+            <select id="tipo" name="tipo">
+                <option value="todos" {{ "selected" if request_type == "todos" else "" }}>Todos</option>
+                <option value="permisos" {{ "selected" if request_type == "permisos" else "" }}>Permisos</option>
+                <option value="incapacidades" {{ "selected" if request_type == "incapacidades" else "" }}>Incapacidades</option>
+            </select>
+        </label>
+        <label for="estado">Estado
+            <select id="estado" name="estado">
+                <option value="todos" {{ "selected" if selected_status == "todos" else "" }}>Todos</option>
+                <option value="pending" {{ "selected" if selected_status == "pending" else "" }}>Pendiente de TH</option>
+                <option value="payroll_pending" {{ "selected" if selected_status == "payroll_pending" else "" }}>Enviado a Nómina</option>
+                <option value="rejected" {{ "selected" if selected_status == "rejected" else "" }}>Rechazado</option>
+                <option value="completed" {{ "selected" if selected_status == "completed" else "" }}>Procesado por Nómina</option>
+            </select>
+        </label>
+        <div class="report-actions">
+            <button class="button button-primary" type="submit">Aplicar filtros</button>
+            <button class="button button-secondary" type="submit" name="formato" value="csv">
+                Exportar CSV
+            </button>
+        </div>
+    </form>
+</section>
+
+{% if request_type in ["todos", "permisos"] %}
+<section class="admin-link">
+    <h2>Permisos <span class="report-count">({{ permission_requests|length }})</span></h2>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Empleado</th><th>Cédula</th><th>Área</th><th>Fecha</th>
+                    <th>Horario</th><th>Duración</th><th>Tipo</th><th>Estado</th>
+                    <th>Descontable</th><th>Revisó TH</th><th>Procesó Nómina</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in permission_requests %}
+                <tr>
+                    <td>{{ item["employee_name"] }}</td>
+                    <td>{{ item["employee_cedula"] }}</td>
+                    <td>{{ item["employee_area"] or "—" }}</td>
+                    <td>{{ item["start_date"] }}</td>
+                    <td>{{ item["start_time"] }}–{{ item["end_time"] }}</td>
+                    <td>{{ "%.2f"|format(item["duration_hours"]) }} h</td>
+                    <td>{{ item["reason_type"] }}</td>
+                    <td>{{ status_labels[item["status"]] }}</td>
+                    <td>
+                        {% if item["payroll_discount"] is none %}Pendiente
+                        {% elif item["payroll_discount"] %}Sí
+                        {% else %}No{% endif %}
+                    </td>
+                    <td>{{ item["reviewer_name"] or "—" }}</td>
+                    <td>{{ item["processor_name"] or "—" }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="11">No hay permisos para los filtros seleccionados.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+
+{% if request_type in ["todos", "incapacidades"] %}
+<section class="admin-link">
+    <h2>Incapacidades <span class="report-count">({{ incapacity_requests|length }})</span></h2>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Empleado</th><th>Cédula</th><th>Área</th><th>Desde</th>
+                    <th>Hasta</th><th>Días</th><th>Estado</th>
+                    <th>Revisó TH</th><th>Procesó Nómina</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in incapacity_requests %}
+                <tr>
+                    <td>{{ item["employee_name"] }}</td>
+                    <td>{{ item["employee_cedula"] }}</td>
+                    <td>{{ item["employee_area"] or "—" }}</td>
+                    <td>{{ item["start_date"] }}</td>
+                    <td>{{ item["end_date"] }}</td>
+                    <td>{{ item["duration_days"] }}</td>
+                    <td>{{ status_labels[item["status"]] }}</td>
+                    <td>{{ item["reviewer_name"] or "—" }}</td>
+                    <td>{{ item["processor_name"] or "—" }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="9">No hay incapacidades para los filtros seleccionados.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+{% endblock %}

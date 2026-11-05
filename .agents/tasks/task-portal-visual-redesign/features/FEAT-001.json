@@ -1,0 +1,41 @@
+{
+  "id": "FEAT-001",
+  "type": "feat",
+  "description": "Correcciones y mejoras de portal.css: variables CSS en :root, normalizar font-weight inválidos (750→700, 650→600), separación admin-link a 24px, zebra striping en tablas + font-size 13px en td, .page-heading margin-bottom 28px, media query topbar 651–900px, .welcome-badge-dot, .admin-link-form, y ajuste de contraste en status-pending y status-rejected. Solo modifica static/css/portal.css.",
+  "status": "completed",
+  "steps": [
+    "1. Abrir static/css/portal.css y leer todo el archivo.",
+    "2. En el bloque :root, añadir después de --shadow: --radius: 14px; --radius-sm: 9px; --spacing: 24px;",
+    "3. En .module-card, .admin-link cambiar border-radius: 14px → border-radius: var(--radius);",
+    "4. En .page-heading cambiar border-radius: 15px → border-radius: var(--radius);",
+    "5. Reemplazar TODAS las ocurrencias de font-weight: 750 → font-weight: 700. Las clases afectadas son: .account-avatar, .module-link, .welcome-badge, .status-badge, .permission-facts strong, .permission-review > summary.",
+    "6. Reemplazar TODAS las ocurrencias de font-weight: 650 → font-weight: 600. Las clases afectadas son: .account-password-link, label.",
+    "7. En .admin-link cambiar margin-top: 22px → margin-top: 24px.",
+    "8. En el bloque de tabla (después de tbody tr:hover), añadir: tbody tr:nth-child(even) { background: #f8fafc; }",
+    "9. En la regla td { color: #415364; } añadir font-size: 13px; dentro de esa misma regla.",
+    "10. En .page-heading cambiar margin-bottom: 24px → margin-bottom: 28px.",
+    "11. Añadir nueva media query ENTRE el bloque @media (max-width: 900px) y el bloque @media (max-width: 650px): @media (max-width: 900px) and (min-width: 651px) { .topbar { padding: 0 18px; min-height: 68px; } .account-details { display: none; } }",
+    "12. Añadir la clase .welcome-badge-dot después de .welcome-badge > span: .welcome-badge-dot { width: 7px; height: 7px; border-radius: 50%; background: #6fd19a; box-shadow: 0 0 0 4px #6fd19a24; flex: 0 0 auto; }",
+    "13. Añadir .admin-link-form después del bloque .admin-link: .admin-link-form { padding: 28px 30px; border-left: 3px solid var(--blue); }",
+    "14. En .status-pending cambiar color: #855b0c → color: #7a5108.",
+    "15. En .status-rejected cambiar color: #9a3038 → color: #8c2830.",
+    "16. Guardar el archivo."
+  ],
+  "acceptance_criteria": [
+    ":root contiene --radius: 14px; --radius-sm: 9px; --spacing: 24px;",
+    "No existe ninguna ocurrencia de font-weight: 750 o font-weight: 650 en portal.css",
+    ".admin-link tiene margin-top: 24px",
+    "Existe la regla tbody tr:nth-child(even) { background: #f8fafc; }",
+    "La regla td tiene font-size: 13px",
+    ".page-heading tiene margin-bottom: 28px",
+    "Existe @media (max-width: 900px) and (min-width: 651px) con .account-details { display: none; }",
+    "Existe la clase .welcome-badge-dot en el CSS",
+    "Existe la clase .admin-link-form con border-left: 3px solid var(--blue)",
+    "Todos los tests unittest pasan sin errores"
+  ],
+  "verification": [
+    "cd 'd:\\juan\\talento humano' && .venv\\Scripts\\python.exe -m unittest discover -s tests -v"
+  ],
+  "blocked_reason": null,
+  "findings": "All 15 CSS changes applied to static/css/portal.css. In addition to the 6 classes listed for font-weight: 750→700, the th rule also had font-weight: 750 and was normalized to 700. The .welcome-badge rule had font-weight: 650 (not 750 as the description implies) and was also normalized to 600. All 33 unittest tests passed. Git repo exists at project root."
+}

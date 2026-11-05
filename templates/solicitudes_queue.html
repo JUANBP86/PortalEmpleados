@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}{{ page_title }} | Talento Humano{% endblock %}
+{% block content %}
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">{{ "TALENTO HUMANO" if request_type == "labor_certificate" else "NÓMINA" }}</p>
+        <h1>{{ page_title }}</h1>
+        <p class="muted">{{ page_description }}</p>
+    </div>
+    <a class="button button-secondary" href="{{ url_for('home') }}">Volver al inicio</a>
+</div>
+{% include "_queue_filters.html" %}
+<section class="request-list">
+    {% for item in service_requests %}
+    <article class="request-card">
+        <div class="request-heading">
+            <div>
+                <h2>{{ item["employee_name"] }}</h2>
+                <p class="muted">C.C. {{ item["employee_cedula"] }}
+                    {% if item["employee_area"] %} · {{ item["employee_area"] }}{% endif %}
+                    · Solicitud {{ item["created_at"] }}</p>
+            </div>
+            <span class="status-badge">{{ "Pendiente de atención" if item["status"] == "pending" else "Documento entregado" }}</span>
+        </div>
+        {% if request_type == "labor_certificate" %}
+        <p><strong>Uso o detalle:</strong> {{ item["purpose"] or "No especificado" }}</p>
+        {% else %}
+        <p><strong>Período solicitado:</strong>
+            {{ ("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")[item["payroll_month"] - 1] }}
+            {{ item["payroll_year"] }}</p>
+        {% endif %}
+        {% if item["status"] == "pending" %}
+        <form method="post" action="{{ url_for('process_employee_service_request', request_id=item['id']) }}"
+              enctype="multipart/form-data" class="form-stack service-delivery-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label for="document-{{ item['id'] }}">{{ request_type_label }} en PDF
+                <input id="document-{{ item['id'] }}" name="document" type="file"
+                       accept=".pdf,application/pdf" required>
+                <span class="field-help">Obligatorio. PDF válido, máximo 9 MB.</span>
+            </label>
+            <label for="note-{{ item['id'] }}">Observación al empleado (opcional)
+                <input id="note-{{ item['id'] }}" name="note" maxlength="1000">
+            </label>
+            <button class="button button-primary" type="submit">{{ submit_label }}</button>
+        </form>
+        {% else %}
+        {% if item["processor_note"] %}<p><strong>Observación:</strong> {{ item["processor_note"] }}</p>{% endif %}
+        <p><strong>Atendió:</strong> {{ item["processor_name"] or "—" }} · {{ item["processed_at"] }}</p>
+        <p><a href="{{ url_for('employee_service_request_document', request_id=item['id']) }}">Descargar documento entregado</a></p>
+        {% endif %}
+    </article>
+    {% else %}
+    <section class="admin-link"><p class="muted">No hay solicitudes para mostrar.</p></section>
+    {% endfor %}
+</section>
+{% endblock %}

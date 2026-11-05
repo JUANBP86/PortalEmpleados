@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Solicitudes de permisos | Talento Humano{% endblock %}
+{% block content %}
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">FO-TH-20 · PERMISO DE SALIDA</p>
+        <h1>Solicitar permiso</h1>
+        <p class="muted">La solicitud será revisada por Talento Humano.</p>
+    </div>
+    <a class="button button-secondary" href="{{ url_for('home') }}">Volver al inicio</a>
+</div>
+<section class="admin-link admin-link-form">
+    <h2>Datos del permiso</h2>
+    <div class="request-identity">
+        <span><strong>Se autoriza a:</strong> {{ current_user["nombre"] }}</span>
+        <span><strong>C.C.:</strong> {{ current_user["cedula"] }}</span>
+        {% if current_user["area"] %}
+        <span><strong>Área / proceso:</strong> {{ current_user["area"] }}</span>
+        {% endif %}
+    </div>
+    <form method="post" enctype="multipart/form-data" class="form-stack permission-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="requested_date">Fecha del permiso
+            <input id="requested_date" name="requested_date" type="date" required>
+        </label>
+        <label for="start_time">Desde las
+            <input id="start_time" name="start_time" type="time" required>
+        </label>
+        <label for="end_time">Hasta las
+            <input id="end_time" name="end_time" type="time" required>
+        </label>
+        <label for="reason_type">Motivo del permiso
+            <select id="reason_type" name="reason_type" required>
+                <option value="">Seleccione un motivo</option>
+                {% for reason in reasons %}
+                <option value="{{ reason }}">{{ reason }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label class="reason-detail" for="reason_detail">Detalle del motivo
+            <textarea id="reason_detail" name="reason_detail" maxlength="2000"
+                      rows="4" required></textarea>
+            <span class="field-help">No incluya diagnósticos ni información clínica.</span>
+        </label>
+        <label class="support-field" for="support">
+            Constancia o certificado médico
+            <input id="support" name="support" type="file"
+                   accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
+            <span class="field-help">Obligatorio para cita médica. PDF, JPG o PNG, máximo 9 MB.</span>
+        </label>
+        <p class="privacy-note">
+            El soporte médico solo puede consultarlo la persona solicitante y Talento Humano.
+        </p>
+        <label class="confirmation-label">
+            <input name="employee_confirmation" type="checkbox" value="yes" required>
+            Confirmo que la información de esta solicitud es correcta y la envío para revisión.
+        </label>
+        <button class="button button-primary" type="submit">Enviar solicitud</button>
+    </form>
+</section>
+
+<section class="admin-link">
+    <h2>Mis solicitudes</h2>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr><th>Fecha</th><th>Horario</th><th>Motivo</th><th>Estado</th><th>Descuento</th><th>Soporte</th></tr>
+            </thead>
+            <tbody>
+                {% for item in permission_requests %}
+                <tr>
+                    <td>{{ item["requested_date"] }}</td>
+                    <td>{{ item["start_time"] }}–{{ item["end_time"] }}</td>
+                    <td>{{ item["reason_type"] }}</td>
+                    <td>
+                        {% if item["status"] == "pending" %}En revisión de TH
+                        {% elif item["status"] == "payroll_pending" %}Enviado a Nómina
+                        {% elif item["status"] == "rejected" %}Rechazado
+                        {% else %}Procesado por Nómina{% endif %}
+                    </td>
+                    <td>
+                        {% if item["payroll_discount"] is none %}Pendiente
+                        {% elif item["payroll_discount"] %}Sí
+                        {% else %}No{% endif %}
+                    </td>
+                    <td>
+                        {% if item["support_path"] %}
+                        <a href="{{ url_for('permission_support', request_id=item['id']) }}">Descargar</a>
+                        {% else %}—{% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6">Todavía no tienes solicitudes.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+<script src="{{ url_for('static', filename='js/permisos.js') }}" defer></script>
+{% endblock %}

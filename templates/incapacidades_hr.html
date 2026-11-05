@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Gestión de incapacidades | Talento Humano{% endblock %}
+{% block content %}
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">TALENTO HUMANO · INFORMACIÓN CONFIDENCIAL</p>
+        <h1>Gestión de incapacidades</h1>
+        <p class="muted">Revise el certificado y remita las aprobadas a Nómina.</p>
+    </div>
+    <a class="button button-secondary" href="{{ url_for('home') }}">Volver al inicio</a>
+</div>
+{% include "_queue_filters.html" %}
+<section class="request-list">
+    {% for item in incapacity_requests %}
+    <article class="request-card">
+        <div class="request-heading">
+            <div>
+                <h2>{{ item["employee_name"] }}</h2>
+                <p class="muted">C.C. {{ item["employee_cedula"] }}
+                    {% if item["employee_area"] %} · {{ item["employee_area"] }}{% endif %}
+                    · {{ item["start_date"] }} a {{ item["end_date"] }}
+                    ({{ item["duration_days"] }} días)</p>
+            </div>
+            <span class="status-badge">
+                {% if item["status"] == "pending" %}Pendiente de TH
+                {% elif item["status"] == "payroll_pending" %}Enviado a Nómina
+                {% elif item["status"] == "rejected" %}Rechazado
+                {% else %}Procesado por Nómina{% endif %}
+            </span>
+        </div>
+        {% if item["health_provider"] %}
+        <p><strong>Entidad de salud:</strong> {{ item["health_provider"] }}</p>
+        {% endif %}
+        {% if item["observations"] %}
+        <p><strong>Observaciones:</strong> {{ item["observations"] }}</p>
+        {% endif %}
+        <p><a href="{{ url_for('incapacity_support', request_id=item['id']) }}">Descargar certificado confidencial</a></p>
+        {% if item["hr_note"] %}<p><strong>Observación de TH:</strong> {{ item["hr_note"] }}</p>{% endif %}
+        {% if item["status"] == "pending" %}
+        <div class="decision-grid">
+            <form method="post" action="{{ url_for('review_incapacity', request_id=item['id']) }}" class="decision-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <label for="approve-note-{{ item['id'] }}">Observación (opcional)
+                    <input id="approve-note-{{ item['id'] }}" name="note" maxlength="1000">
+                </label>
+                <button class="button button-primary" name="decision" value="approve" type="submit">
+                    Aprobar y enviar a Nómina
+                </button>
+            </form>
+            <form method="post" action="{{ url_for('review_incapacity', request_id=item['id']) }}" class="decision-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <label for="reject-note-{{ item['id'] }}">Motivo del rechazo
+                    <input id="reject-note-{{ item['id'] }}" name="note" maxlength="1000" required>
+                </label>
+                <button class="button button-danger" name="decision" value="reject" type="submit">
+                    Rechazar incapacidad
+                </button>
+            </form>
+        </div>
+        {% else %}
+        <p class="field-help">Revisó: {{ item["reviewer_name"] or "—" }}
+            {% if item["payroll_processor_id"] %} · Procesó Nómina: {{ item["processor_name"] }}{% endif %}
+        </p>
+        {% endif %}
+    </article>
+    {% else %}
+    <section class="admin-link"><p class="muted">No hay incapacidades registradas.</p></section>
+    {% endfor %}
+</section>
+{% endblock %}

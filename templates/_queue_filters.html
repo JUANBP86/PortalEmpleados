@@ -1,0 +1,35 @@
+<section class="admin-link queue-filter-panel" aria-label="Filtros de solicitudes">
+    <form method="get" action="{{ url_for(request.endpoint) }}" class="queue-filters">
+        <label for="queue-employee">Empleado o cédula
+            <input id="queue-employee" name="empleado" value="{{ queue_filters.employee }}"
+                   maxlength="100" placeholder="Escribe un nombre o número">
+        </label>
+        <label for="queue-from">Desde
+            <input id="queue-from" name="desde" type="date"
+                   value="{{ queue_filters.date_from }}">
+        </label>
+        <label for="queue-to">Hasta
+            <input id="queue-to" name="hasta" type="date"
+                   value="{{ queue_filters.date_to }}">
+        </label>
+        <label for="queue-status">Estado
+            <select id="queue-status" name="estado">
+                {% for value, label in queue_statuses %}
+                <option value="{{ value }}"
+                        {{ "selected" if queue_filters.status == value else "" }}>
+                    {{ label }}
+                </option>
+                {% endfor %}
+            </select>
+        </label>
+        <div class="queue-filter-actions">
+            <button class="button button-primary" type="submit">Buscar</button>
+            <a class="button button-secondary" href="{{ url_for(request.endpoint) }}">
+                Limpiar filtros
+            </a>
+        </div>
+    </form>
+    <p class="queue-result-count" role="status">
+        {{ filtered_count }} {{ "resultado" if filtered_count == 1 else "resultados" }}
+    </p>
+</section>

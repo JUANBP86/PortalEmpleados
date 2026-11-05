@@ -1,0 +1,24 @@
+{
+  "project_type": "Flask portal (Python) + Jinja2 templates + CSS vanilla",
+  "language": "Python 3 / HTML / CSS",
+  "build_system": "No build step. Flask dev server via iniciar.ps1 or .venv\\Scripts\\python.exe app.py. Port 8510 by default.",
+  "test_framework": "unittest — discovered under tests/. Command: .venv\\Scripts\\python.exe -m unittest discover -s tests -v",
+  "build_command": "N/A (no compilation needed)",
+  "test_command": ".venv\\Scripts\\python.exe -m unittest discover -s tests -v",
+  "verification_instructions": "1. Run test suite: cd 'd:\\juan\\talento humano' && .venv\\Scripts\\python.exe -m unittest discover -s tests -v. 2. Start portal: .\\iniciar.ps1 and open http://localhost:8510. 3. Visual checks: login page shows logo + SVG emblem; dashboard shows SVG icons and dynamic role badge; tables have alternating row colors; form sections have blue left border and extra padding; topbar hides account details between 651-900px viewport.",
+  "snapshot_or_generated_files": null,
+  "environment_constraints": "Windows PowerShell. .venv is at d:\\juan\\talento humano\\.venv. The image gotuplas-logo.png already exists at static/images/gotuplas-logo.png — no new assets needed.",
+  "contribution_requirements": "No AGENTS.md found. README says: no change to Python/Flask logic, no external frameworks, only CSS vanilla + Jinja2. Do not modify incapacidades_*, solicitudes_*, permisos_payroll.html, change_password.html, _queue_filters.html, base.html, app.py, portal_db.py.",
+  "key_patterns": "Single CSS file portal.css with CSS custom properties in :root. Jinja2 templates extend base.html. Template variables like role_title, current_user, modules already exist in Flask context. SVG icons are inline. Media queries at max-width 900px and 650px already exist. No JS frameworks used.",
+  "relevant_files": [
+    "static/css/portal.css",
+    "templates/dashboard.html",
+    "templates/login.html",
+    "templates/users.html",
+    "templates/permisos_employee.html",
+    "templates/base.html",
+    "templates/reportes.html",
+    "templates/permisos_hr.html"
+  ],
+  "directory_structure": "d:\\juan\\talento humano\\ — project root with app.py, portal_db.py, requirements.txt, README.md. static/css/portal.css (sole stylesheet), static/images/gotuplas-logo.png, static/js/permisos.js. templates/ has 14 .html files; base.html is the layout shell. tests/ has unittest tests. instance/ has SQLite DB and uploaded files (not in repo). .venv/ is the Python virtualenv."
+}

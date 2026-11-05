@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Usuarios | Talento Humano{% endblock %}
+{% block content %}
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">ADMINISTRACIÓN</p>
+        <h1>Usuarios del portal</h1>
+        <p class="muted">Solo las cuentas registradas por un administrador pueden iniciar sesión.</p>
+    </div>
+    <a class="button button-secondary" href="{{ url_for('home') }}">Volver al inicio</a>
+</div>
+<section class="admin-link admin-link-form">
+    <h2>Crear usuario</h2>
+    <p class="muted">Registre los datos del perfil y asigne el rol para dar acceso al módulo correspondiente. La contraseña inicial será los últimos cuatro dígitos de la cédula.</p>
+    <form method="post" class="form-stack user-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="nombre">Nombre completo
+            <input id="nombre" name="nombre" maxlength="120" required>
+        </label>
+        <label for="cedula">Cédula (solo dígitos)
+            <input id="cedula" name="cedula" inputmode="numeric" maxlength="20" required>
+        </label>
+        <label for="area">Área o proceso
+            <input id="area" name="area" maxlength="100" required
+                   placeholder="Ej.: Producción, Administración">
+        </label>
+        <label for="role">Tipo de cuenta
+            <select id="role" name="role">
+                <option value="admin">Admin</option>
+                <option value="th">Talento Humano (TH)</option>
+                <option value="employee">Empleado</option>
+                <option value="payroll">Nómina</option>
+            </select>
+        </label>
+        <button class="button button-primary" type="submit">Crear cuenta</button>
+    </form>
+</section>
+<section class="admin-link">
+    <h2>Cuentas existentes</h2>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr><th>Nombre</th><th>Cédula</th><th>Área / proceso</th><th>Rol</th><th>Estado</th><th></th></tr>
+            </thead>
+            <tbody>
+                {% for user in users %}
+                <tr>
+                    <td>{{ user["nombre"] }}</td>
+                    <td>{{ user["cedula"] }}</td>
+                    <td>{{ user["area"] or "Sin registrar" }}</td>
+                    <td>{{ {"admin": "Admin", "th": "Talento Humano (TH)", "employee": "Empleado", "payroll": "Nómina"}[user["role"]] }}</td>
+                    <td>{{ "Activo" if user["active"] else "Inactivo" }}</td>
+                    <td>
+                        {% if user["active"] %}
+                        <form method="post" action="{{ url_for('deactivate_user', user_id=user['id']) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <button class="link-button danger" type="submit">Desactivar</button>
+                        </form>
+                        {% else %}
+                        <form method="post" action="{{ url_for('activate_user', user_id=user['id']) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <button class="link-button" type="submit">Reactivar</button>
+                        </form>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6">No hay usuarios registrados.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}
