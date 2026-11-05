@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Iniciar sesión | Talento Humano{% endblock %}
+{% block body_class %}login-page{% endblock %}
+{% block content %}
+<section class="login-card">
+    <img class="login-logo" src="{{ url_for('static', filename='images/gotuplas-logo.png') }}" alt="GOTUPLAS">
+    <div class="login-emblem" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg></div>
+    <p class="eyebrow">PORTAL INTERNO GOTUPLAS</p>
+    <h1>Bienvenido</h1>
+    <p class="muted">Ingresa con tus datos para consultar los servicios de Talento Humano.</p>
+    <form method="post" class="form-stack">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="cedula">Número de cédula
+            <input id="cedula" name="cedula" inputmode="numeric" autocomplete="username"
+                   maxlength="20" required autofocus>
+        </label>
+        <label for="password">Contraseña
+            <input id="password" name="password" type="password"
+                   autocomplete="current-password" maxlength="128" required>
+        </label>
+        <button class="button button-primary login-submit" type="submit">
+            Ingresar <span aria-hidden="true">→</span>
+        </button>
+    </form>
+    <p class="login-help">¿Necesitas ayuda para ingresar? Comunícate con Talento Humano.</p>
+</section>
+{% endblock %}
