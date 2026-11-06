@@ -7,11 +7,15 @@
         <h1>Permisos e incapacidades</h1>
         <p class="muted">Consulta y exportación de registros. No incluye certificados ni observaciones médicas.</p>
     </div>
-    <a class="button button-secondary" href="{{ url_for('home') }}">Volver al inicio</a>
+    <a class="button button-secondary" href="{{ url_for('home') }}">← Volver al inicio</a>
 </div>
 
-<section class="admin-link">
-    <h2>Filtros</h2>
+{# ── Panel de filtros ── #}
+<section class="admin-link report-filter-panel">
+    <div style="margin-bottom:14px;">
+        <p class="eyebrow" style="margin:0 0 2px;">BÚSQUEDA</p>
+        <h2 style="margin:0; font-size:16px;">Filtrar registros</h2>
+    </div>
     <form method="get" action="{{ url_for('hr_reports') }}" class="report-filters">
         <label for="desde">Desde
             <input id="desde" name="desde" type="date" value="{{ date_from }}">
@@ -19,41 +23,60 @@
         <label for="hasta">Hasta
             <input id="hasta" name="hasta" type="date" value="{{ date_to }}">
         </label>
-        <label for="tipo">Tipo de registro
+        <label for="tipo">Tipo
             <select id="tipo" name="tipo">
-                <option value="todos" {{ "selected" if request_type == "todos" else "" }}>Todos</option>
-                <option value="permisos" {{ "selected" if request_type == "permisos" else "" }}>Permisos</option>
-                <option value="incapacidades" {{ "selected" if request_type == "incapacidades" else "" }}>Incapacidades</option>
+                <option value="todos"          {{ "selected" if request_type == "todos" }}>Todos</option>
+                <option value="permisos"       {{ "selected" if request_type == "permisos" }}>Permisos</option>
+                <option value="incapacidades"  {{ "selected" if request_type == "incapacidades" }}>Incapacidades</option>
             </select>
         </label>
         <label for="estado">Estado
             <select id="estado" name="estado">
-                <option value="todos" {{ "selected" if selected_status == "todos" else "" }}>Todos</option>
-                <option value="pending" {{ "selected" if selected_status == "pending" else "" }}>Pendiente de TH</option>
-                <option value="payroll_pending" {{ "selected" if selected_status == "payroll_pending" else "" }}>Enviado a Nómina</option>
-                <option value="rejected" {{ "selected" if selected_status == "rejected" else "" }}>Rechazado</option>
-                <option value="completed" {{ "selected" if selected_status == "completed" else "" }}>Procesado por Nómina</option>
+                <option value="todos"           {{ "selected" if selected_status == "todos" }}>Todos</option>
+                <option value="pending"         {{ "selected" if selected_status == "pending" }}>Pendiente de TH</option>
+                <option value="payroll_pending" {{ "selected" if selected_status == "payroll_pending" }}>Enviado a Nómina</option>
+                <option value="rejected"        {{ "selected" if selected_status == "rejected" }}>Rechazado</option>
+                <option value="completed"       {{ "selected" if selected_status == "completed" }}>Procesado por Nómina</option>
             </select>
         </label>
         <div class="report-actions">
             <button class="button button-primary" type="submit">Aplicar filtros</button>
             <button class="button button-secondary" type="submit" name="formato" value="csv">
-                Exportar CSV
+                ↓ Exportar CSV
             </button>
+            <a class="button button-secondary" href="{{ url_for('hr_reports') }}">Limpiar</a>
         </div>
     </form>
 </section>
 
+{# ── Tabla de permisos ── #}
 {% if request_type in ["todos", "permisos"] %}
 <section class="admin-link">
-    <h2>Permisos <span class="report-count">({{ permission_requests|length }})</span></h2>
-    <div class="table-wrap">
+    <div class="report-section-header">
+        <div>
+            <p class="eyebrow" style="margin:0 0 2px;">PERMISOS DE SALIDA</p>
+            <h2 style="margin:0; font-size:17px;">
+                Permisos
+                <span class="report-count">({{ permission_requests|length }})</span>
+            </h2>
+        </div>
+    </div>
+    {% if permission_requests %}
+    <div class="table-wrap" style="margin-top:16px;">
         <table>
             <thead>
                 <tr>
-                    <th>Empleado</th><th>Cédula</th><th>Área</th><th>Fecha</th>
-                    <th>Horario</th><th>Duración</th><th>Tipo</th><th>Estado</th>
-                    <th>Descontable</th><th>Revisó TH</th><th>Procesó Nómina</th>
+                    <th>Empleado</th>
+                    <th>Cédula</th>
+                    <th>Área</th>
+                    <th>Fecha</th>
+                    <th>Horario</th>
+                    <th>Duración</th>
+                    <th>Tipo</th>
+                    <th>Estado</th>
+                    <th>Descontable</th>
+                    <th>Revisó TH</th>
+                    <th>Procesó Nómina</th>
                 </tr>
             </thead>
             <tbody>
@@ -62,38 +85,74 @@
                     <td>{{ item["employee_name"] }}</td>
                     <td>{{ item["employee_cedula"] }}</td>
                     <td>{{ item["employee_area"] or "—" }}</td>
-                    <td>{{ item["start_date"] }}</td>
-                    <td>{{ item["start_time"] }}–{{ item["end_time"] }}</td>
-                    <td>{{ "%.2f"|format(item["duration_hours"]) }} h</td>
+                    <td style="white-space:nowrap;">{{ item["start_date"] | fecha }}</td>
+                    <td style="white-space:nowrap;">{{ item["start_time"] }}–{{ item["end_time"] }}</td>
+                    <td style="white-space:nowrap;">{{ "%.2f"|format(item["duration_hours"]) }} h</td>
                     <td>{{ item["reason_type"] }}</td>
-                    <td>{{ status_labels[item["status"]] }}</td>
                     <td>
-                        {% if item["payroll_discount"] is none %}Pendiente
-                        {% elif item["payroll_discount"] %}Sí
-                        {% else %}No{% endif %}
+                        <span class="status-badge
+                            {% if item['status'] == 'pending' %}status-pending
+                            {% elif item['status'] == 'payroll_pending' %}status-payroll_pending
+                            {% elif item['status'] == 'rejected' %}status-rejected
+                            {% else %}status-completed{% endif %}">
+                            {{ status_labels[item["status"]] }}
+                        </span>
+                    </td>
+                    <td>
+                        {% if item["payroll_discount"] is none %}—
+                        {% elif item["payroll_discount"] %}<span class="discount-yes">Sí</span>
+                        {% else %}<span class="discount-no">No</span>{% endif %}
                     </td>
                     <td>{{ item["reviewer_name"] or "—" }}</td>
                     <td>{{ item["processor_name"] or "—" }}</td>
                 </tr>
-                {% else %}
-                <tr><td colspan="11">No hay permisos para los filtros seleccionados.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
+    {% else %}
+    <div class="empty-state" style="margin-top:12px;">
+        <span class="empty-state-icon" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2"/>
+                <line x1="16" y1="2" x2="16" y2="6"/>
+                <line x1="8" y1="2" x2="8" y2="6"/>
+                <line x1="3" y1="10" x2="21" y2="10"/>
+            </svg>
+        </span>
+        <p>No hay permisos para los filtros seleccionados.</p>
+    </div>
+    {% endif %}
 </section>
 {% endif %}
 
+{# ── Tabla de incapacidades ── #}
 {% if request_type in ["todos", "incapacidades"] %}
 <section class="admin-link">
-    <h2>Incapacidades <span class="report-count">({{ incapacity_requests|length }})</span></h2>
-    <div class="table-wrap">
+    <div class="report-section-header">
+        <div>
+            <p class="eyebrow" style="margin:0 0 2px;">INCAPACIDADES MÉDICAS</p>
+            <h2 style="margin:0; font-size:17px;">
+                Incapacidades
+                <span class="report-count">({{ incapacity_requests|length }})</span>
+            </h2>
+        </div>
+    </div>
+    {% if incapacity_requests %}
+    <div class="table-wrap" style="margin-top:16px;">
         <table>
             <thead>
                 <tr>
-                    <th>Empleado</th><th>Cédula</th><th>Área</th><th>Desde</th>
-                    <th>Hasta</th><th>Días</th><th>Estado</th>
-                    <th>Revisó TH</th><th>Procesó Nómina</th>
+                    <th>Empleado</th>
+                    <th>Cédula</th>
+                    <th>Área</th>
+                    <th>Desde</th>
+                    <th>Hasta</th>
+                    <th>Días</th>
+                    <th>Estado</th>
+                    <th>Revisó TH</th>
+                    <th>Procesó Nómina</th>
                 </tr>
             </thead>
             <tbody>
@@ -102,19 +161,36 @@
                     <td>{{ item["employee_name"] }}</td>
                     <td>{{ item["employee_cedula"] }}</td>
                     <td>{{ item["employee_area"] or "—" }}</td>
-                    <td>{{ item["start_date"] }}</td>
-                    <td>{{ item["end_date"] }}</td>
+                    <td style="white-space:nowrap;">{{ item["start_date"] | fecha }}</td>
+                    <td style="white-space:nowrap;">{{ item["end_date"] | fecha }}</td>
                     <td>{{ item["duration_days"] }}</td>
-                    <td>{{ status_labels[item["status"]] }}</td>
+                    <td>
+                        <span class="status-badge
+                            {% if item['status'] == 'pending' %}status-pending
+                            {% elif item['status'] == 'payroll_pending' %}status-payroll_pending
+                            {% elif item['status'] == 'rejected' %}status-rejected
+                            {% else %}status-completed{% endif %}">
+                            {{ status_labels[item["status"]] }}
+                        </span>
+                    </td>
                     <td>{{ item["reviewer_name"] or "—" }}</td>
                     <td>{{ item["processor_name"] or "—" }}</td>
                 </tr>
-                {% else %}
-                <tr><td colspan="9">No hay incapacidades para los filtros seleccionados.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
+    {% else %}
+    <div class="empty-state" style="margin-top:12px;">
+        <span class="empty-state-icon" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
+            </svg>
+        </span>
+        <p>No hay incapacidades para los filtros seleccionados.</p>
+    </div>
+    {% endif %}
 </section>
 {% endif %}
 {% endblock %}

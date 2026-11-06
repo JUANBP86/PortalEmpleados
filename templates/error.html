@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ error_code }} {{ error_title }} | Talento Humano{% endblock %}
+{% block content %}
+<div class="error-page">
+
+    <div class="error-code-badge" aria-hidden="true">{{ error_code }}</div>
+
+    <h1 class="error-title">{{ error_title }}</h1>
+    <p class="muted error-desc">{{ error_desc }}</p>
+
+    <div class="error-actions">
+        {% if current_user %}
+        <a class="button button-primary" href="{{ url_for('home') }}">← Volver al inicio</a>
+        {% else %}
+        <a class="button button-primary" href="{{ url_for('login') }}">← Ir al login</a>
+        {% endif %}
+    </div>
+
+    {% if error_hint %}
+    <p class="error-hint">{{ error_hint }}</p>
+    {% endif %}
+
+</div>
+{% endblock %}

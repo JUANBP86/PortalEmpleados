@@ -7,50 +7,106 @@
         <h1>{{ page_title }}</h1>
         <p class="muted">{{ page_description }}</p>
     </div>
-    <a class="button button-secondary" href="{{ url_for('home') }}">Volver al inicio</a>
+    <a class="button button-secondary" href="{{ url_for('home') }}">← Volver al inicio</a>
 </div>
+
 {% include "_queue_filters.html" %}
-<section class="request-list">
+
+<section class="request-list permission-request-list" aria-label="Cola de solicitudes laborales">
     {% for item in service_requests %}
-    <article class="request-card">
-        <div class="request-heading">
-            <div>
+    <article class="request-card permission-request-card">
+
+        {# ── Header: nombre + estado ── #}
+        <div class="permission-card-header">
+            <div class="permission-employee">
                 <h2>{{ item["employee_name"] }}</h2>
-                <p class="muted">C.C. {{ item["employee_cedula"] }}
-                    {% if item["employee_area"] %} · {{ item["employee_area"] }}{% endif %}
-                    · Solicitud {{ item["created_at"] }}</p>
+                <p class="muted">
+                    C.C. {{ item["employee_cedula"] }}
+                    {% if item["employee_area"] %}&nbsp;·&nbsp;{{ item["employee_area"] }}{% endif %}
+                    &nbsp;·&nbsp; Solicitud {{ item["created_at"] | fecha }}
+                </p>
             </div>
-            <span class="status-badge">{{ "Pendiente de atención" if item["status"] == "pending" else "Documento entregado" }}</span>
+            <span class="status-badge permission-status {{ 'status-pending' if item['status'] == 'pending' else 'status-completed' }}">
+                {{ "Pendiente de atención" if item["status"] == "pending" else "Documento entregado" }}
+            </span>
         </div>
-        {% if request_type == "labor_certificate" %}
-        <p><strong>Uso o detalle:</strong> {{ item["purpose"] or "No especificado" }}</p>
-        {% else %}
-        <p><strong>Período solicitado:</strong>
-            {{ ("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")[item["payroll_month"] - 1] }}
-            {{ item["payroll_year"] }}</p>
-        {% endif %}
+
+        {# ── Detalle de la solicitud ── #}
+        <div class="permission-facts">
+            {% if request_type == "labor_certificate" %}
+            <span><strong>Tipo</strong>Certificación laboral</span>
+            <span><strong>Uso</strong>{{ item["purpose"] or "No especificado" }}</span>
+            {% else %}
+            <span><strong>Tipo</strong>Desprendible de nómina</span>
+            <span><strong>Período</strong>
+                {{ ("Enero","Febrero","Marzo","Abril","Mayo","Junio",
+                    "Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre")[item["payroll_month"] - 1] }}
+                {{ item["payroll_year"] }}
+            </span>
+            {% endif %}
+        </div>
+
+        {# ── Zona de acción: entrega de documento (solo pendientes) ── #}
         {% if item["status"] == "pending" %}
-        <form method="post" action="{{ url_for('process_employee_service_request', request_id=item['id']) }}"
-              enctype="multipart/form-data" class="form-stack service-delivery-form">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <label for="document-{{ item['id'] }}">{{ request_type_label }} en PDF
-                <input id="document-{{ item['id'] }}" name="document" type="file"
-                       accept=".pdf,application/pdf" required>
-                <span class="field-help">Obligatorio. PDF válido, máximo 9 MB.</span>
-            </label>
-            <label for="note-{{ item['id'] }}">Observación al empleado (opcional)
-                <input id="note-{{ item['id'] }}" name="note" maxlength="1000">
-            </label>
-            <button class="button button-primary" type="submit">{{ submit_label }}</button>
-        </form>
+        <details class="permission-review">
+            <summary>
+                Entregar documento
+                <span class="review-hint">Adjuntar y enviar al empleado</span>
+            </summary>
+            <div class="delivery-form-wrap">
+                <form method="post"
+                      action="{{ url_for('process_employee_service_request', request_id=item['id']) }}"
+                      enctype="multipart/form-data"
+                      class="form-stack service-delivery-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <label for="document-{{ item['id'] }}">{{ request_type_label }} en PDF
+                        <input id="document-{{ item['id'] }}" name="document" type="file"
+                               accept=".pdf,application/pdf" required>
+                        <span class="field-help">Obligatorio. PDF válido, máximo 9 MB.</span>
+                    </label>
+                    <label for="note-{{ item['id'] }}">Observación al empleado (opcional)
+                        <input id="note-{{ item['id'] }}" name="note" maxlength="1000"
+                               placeholder="Ej.: Documento generado con datos al día de hoy">
+                    </label>
+                    <button class="button button-primary" type="submit">{{ submit_label }}</button>
+                </form>
+            </div>
+        </details>
         {% else %}
-        {% if item["processor_note"] %}<p><strong>Observación:</strong> {{ item["processor_note"] }}</p>{% endif %}
-        <p><strong>Atendió:</strong> {{ item["processor_name"] or "—" }} · {{ item["processed_at"] }}</p>
-        <p><a href="{{ url_for('employee_service_request_document', request_id=item['id']) }}">Descargar documento entregado</a></p>
+        {# ── Solicitud ya procesada ── #}
+        <div class="permission-support-row" style="display:flex; align-items:center; gap:16px; flex-wrap:wrap;">
+            <a class="button button-secondary support-download"
+               href="{{ url_for('employee_service_request_document', request_id=item['id']) }}">
+                ↓ Ver documento entregado
+            </a>
+            <span style="font-size:12px; color:var(--muted);">
+                Atendió: <strong>{{ item["processor_name"] or "—" }}</strong>
+                &nbsp;·&nbsp; {{ item["processed_at"] | fecha }}
+            </span>
+        </div>
+        {% if item["processor_note"] %}
+        <div class="permission-review-note">
+            <strong>Observación al empleado</strong>
+            <p>{{ item["processor_note"] }}</p>
+        </div>
         {% endif %}
+        {% endif %}
+
     </article>
     {% else %}
-    <section class="admin-link"><p class="muted">No hay solicitudes para mostrar.</p></section>
+    <div class="admin-link empty-state-wrap">
+        <div class="empty-state">
+            <span class="empty-state-icon" aria-hidden="true">
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                    <polyline points="14 2 14 8 20 8"/>
+                </svg>
+            </span>
+            <p>No hay solicitudes para mostrar.</p>
+            <span>Cuando los empleados envíen solicitudes aparecerán aquí.</span>
+        </div>
+    </div>
     {% endfor %}
 </section>
 {% endblock %}

@@ -38,10 +38,16 @@
     <main class="page">
         {% with messages = get_flashed_messages(with_categories=true) %}
             {% for category, message in messages %}
-                <p class="notice notice-{{ category }}" role="status">
-                    <span class="notice-indicator" aria-hidden="true"></span>
-                    {{ message }}
-                </p>
+                <div class="notice notice-{{ category }}" role="alert">
+                    <span class="notice-icon" aria-hidden="true">
+                        {% if category == "success" %}
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                        {% else %}
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                        {% endif %}
+                    </span>
+                    <span>{{ message }}</span>
+                </div>
             {% endfor %}
         {% endwith %}
         {% block content %}{% endblock %}

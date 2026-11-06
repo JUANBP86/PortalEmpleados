@@ -7,9 +7,10 @@
         <h1>Registrar incapacidad</h1>
         <p class="muted">Adjunte el certificado para enviarlo a revisión de Talento Humano.</p>
     </div>
-    <a class="button button-secondary" href="{{ url_for('home') }}">Volver al inicio</a>
+    <a class="button button-secondary" href="{{ url_for('home') }}">← Volver al inicio</a>
 </div>
-<section class="admin-link">
+
+<section class="admin-link admin-link-form">
     <h2>Datos de la incapacidad</h2>
     <div class="request-identity">
         <span><strong>Empleado:</strong> {{ current_user["nombre"] }}</span>
@@ -53,30 +54,51 @@
 
 <section class="admin-link">
     <h2>Mis incapacidades</h2>
+    {% if incapacity_requests %}
     <div class="table-wrap">
         <table>
             <thead>
-                <tr><th>Desde</th><th>Hasta</th><th>Días</th><th>Estado</th><th>Certificado</th></tr>
+                <tr>
+                    <th>Desde</th><th>Hasta</th><th>Días</th><th>Estado</th><th>Certificado</th>
+                </tr>
             </thead>
             <tbody>
                 {% for item in incapacity_requests %}
                 <tr>
-                    <td>{{ item["start_date"] }}</td>
-                    <td>{{ item["end_date"] }}</td>
+                    <td>{{ item["start_date"] | fecha }}</td>
+                    <td>{{ item["end_date"] | fecha }}</td>
                     <td>{{ item["duration_days"] }}</td>
                     <td>
-                        {% if item["status"] == "pending" %}En revisión de TH
-                        {% elif item["status"] == "payroll_pending" %}Enviado a Nómina
-                        {% elif item["status"] == "rejected" %}Rechazado
-                        {% else %}Procesado por Nómina{% endif %}
+                        <span class="status-badge
+                            {% if item['status'] == 'pending' %}status-pending
+                            {% elif item['status'] == 'payroll_pending' %}status-payroll_pending
+                            {% elif item['status'] == 'rejected' %}status-rejected
+                            {% else %}status-completed{% endif %}">
+                            {% if item["status"] == "pending" %}En revisión de TH
+                            {% elif item["status"] == "payroll_pending" %}Enviado a Nómina
+                            {% elif item["status"] == "rejected" %}Rechazado
+                            {% else %}Procesado por Nómina{% endif %}
+                        </span>
                     </td>
-                    <td><a href="{{ url_for('incapacity_support', request_id=item['id']) }}">Descargar</a></td>
+                    <td>
+                        <a href="{{ url_for('incapacity_support', request_id=item['id']) }}">Descargar</a>
+                    </td>
                 </tr>
-                {% else %}
-                <tr><td colspan="5">Todavía no tienes incapacidades registradas.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
+    {% else %}
+    <div class="empty-state">
+        <span class="empty-state-icon" aria-hidden="true">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
+            </svg>
+        </span>
+        <p>Todavía no tienes incapacidades registradas.</p>
+        <span>Usa el formulario de arriba para registrar una.</span>
+    </div>
+    {% endif %}
 </section>
 {% endblock %}

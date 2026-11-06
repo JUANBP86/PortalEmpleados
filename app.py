@@ -54,6 +54,34 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO)
 
 app = Flask(__name__)
+
+# ── Filtro Jinja2: fecha legible ──────────────────────────────────────────────
+_MONTH_NAMES = (
+    "", "ene.", "feb.", "mar.", "abr.", "may.", "jun.",
+    "jul.", "ago.", "sep.", "oct.", "nov.", "dic.",
+)
+
+@app.template_filter("fecha")
+def format_fecha(value: str | None) -> str:
+    """Convierte 'YYYY-MM-DD' o 'YYYY-MM-DDTHH:MM:SS' a formato legible.
+    Ejemplos: '2026-11-05' → '5 nov. 2026'
+              '2026-11-05T10:32:00' → '5 nov. 2026, 10:32'
+    Devuelve '—' si el valor está vacío."""
+    if not value:
+        return "—"
+    try:
+        raw = str(value)
+        # Separar fecha y hora (acepta T o espacio como separador)
+        date_part = raw[:10]
+        time_part = raw[11:16] if len(raw) > 10 else ""
+        d = date.fromisoformat(date_part)
+        formatted = f"{d.day} {_MONTH_NAMES[d.month]} {d.year}"
+        if time_part:
+            formatted += f", {time_part}"
+        return formatted
+    except (ValueError, IndexError):
+        return str(value)
+
 secret_key = os.environ.get("PORTAL_SECRET_KEY")
 if not secret_key or len(secret_key) < 32:
     raise RuntimeError(
@@ -396,6 +424,16 @@ def home():
         ]
     elif g.user["role"] == "th":
         role_title = "Talento Humano"
+        with connection_scope() as connection:
+            pending_permisos = connection.execute(
+                "SELECT COUNT(*) FROM permission_requests WHERE status = 'pending'"
+            ).fetchone()[0]
+            pending_incapacidades = connection.execute(
+                "SELECT COUNT(*) FROM incapacity_requests WHERE status = 'pending'"
+            ).fetchone()[0]
+            pending_solicitudes = connection.execute(
+                "SELECT COUNT(*) FROM employee_service_requests WHERE status = 'pending' AND request_type = 'labor_certificate'"
+            ).fetchone()[0]
         modules = [
             {
                 "name": "Revisar permisos",
@@ -403,6 +441,7 @@ def home():
                 "action": "Ver solicitudes",
                 "url": url_for("hr_permissions"),
                 "available": True,
+                "pending": pending_permisos,
             },
             {
                 "name": "Revisar incapacidades",
@@ -410,6 +449,7 @@ def home():
                 "action": "Ver incapacidades",
                 "url": url_for("hr_incapacities"),
                 "available": True,
+                "pending": pending_incapacidades,
             },
             {
                 "name": "Entregar certificaciones laborales",
@@ -417,6 +457,7 @@ def home():
                 "action": "Ver solicitudes",
                 "url": url_for("hr_employee_service_requests"),
                 "available": True,
+                "pending": pending_solicitudes,
             },
             {
                 "name": "Reportes de Talento Humano",
@@ -424,10 +465,21 @@ def home():
                 "action": "Ver reportes",
                 "url": url_for("hr_reports"),
                 "available": True,
+                "pending": 0,
             },
         ]
     else:
         role_title = "Nómina"
+        with connection_scope() as connection:
+            pending_permisos = connection.execute(
+                "SELECT COUNT(*) FROM permission_requests WHERE status = 'payroll_pending'"
+            ).fetchone()[0]
+            pending_incapacidades = connection.execute(
+                "SELECT COUNT(*) FROM incapacity_requests WHERE status = 'payroll_pending'"
+            ).fetchone()[0]
+            pending_desprendibles = connection.execute(
+                "SELECT COUNT(*) FROM employee_service_requests WHERE status = 'pending' AND request_type = 'payslip'"
+            ).fetchone()[0]
         modules = [
             {
                 "name": "Procesar permisos aprobados",
@@ -435,6 +487,7 @@ def home():
                 "action": "Ver permisos",
                 "url": url_for("payroll_permissions"),
                 "available": True,
+                "pending": pending_permisos,
             },
             {
                 "name": "Procesar incapacidades",
@@ -442,6 +495,7 @@ def home():
                 "action": "Ver incapacidades",
                 "url": url_for("payroll_incapacities"),
                 "available": True,
+                "pending": pending_incapacidades,
             },
             {
                 "name": "Entregar desprendibles",
@@ -449,6 +503,7 @@ def home():
                 "action": "Ver solicitudes",
                 "url": url_for("payroll_employee_service_requests"),
                 "available": True,
+                "pending": pending_desprendibles,
             },
         ]
     return render_template(
@@ -1667,6 +1722,50 @@ def request_too_large(_error: RequestEntityTooLarge):
         elif user["role"] == "th" and request.path.startswith("/th/incapacidades"):
             destination = "hr_incapacities"
     return redirect(url_for(destination))
+
+
+@app.errorhandler(403)
+def forbidden(_error):
+    return render_template(
+        "error.html",
+        error_code=403,
+        error_title="Acceso no autorizado",
+        error_desc="No tienes permiso para ver esta página.",
+        error_hint="Si crees que esto es un error, comunícate con el administrador del portal.",
+    ), 403
+
+
+@app.errorhandler(404)
+def not_found(_error):
+    return render_template(
+        "error.html",
+        error_code=404,
+        error_title="Página no encontrada",
+        error_desc="La dirección que ingresaste no existe o el recurso fue eliminado.",
+        error_hint=None,
+    ), 404
+
+
+@app.errorhandler(400)
+def bad_request(error):
+    return render_template(
+        "error.html",
+        error_code=400,
+        error_title="Solicitud no válida",
+        error_desc=getattr(error, "description", "La solicitud no pudo procesarse. Vuelve a intentarlo."),
+        error_hint=None,
+    ), 400
+
+
+@app.errorhandler(500)
+def internal_error(_error):
+    return render_template(
+        "error.html",
+        error_code=500,
+        error_title="Error del servidor",
+        error_desc="Ocurrió un problema interno. El equipo técnico ha sido notificado.",
+        error_hint="Intenta de nuevo en unos minutos.",
+    ), 500
 
 
 def create_initial_admin() -> None:

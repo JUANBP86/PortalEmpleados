@@ -30,11 +30,16 @@
     <article class="module-card{% if module.available and module.url %} module-card-actionable{% endif %}">
         <div class="module-card-top">
             <span class="module-icon" aria-hidden="true">{{ _icons[loop.index0 % 6] | safe }}</span>
+            <div class="module-card-top-right">
             {% if not module.available %}
             <span class="module-tag">Próximamente</span>
             {% else %}
             <span class="module-tag module-tag-ready">Disponible</span>
             {% endif %}
+            {% if module.pending is defined and module.pending > 0 %}
+            <span class="module-tag module-tag-pending">{{ module.pending }} pendiente{{ "s" if module.pending != 1 else "" }}</span>
+            {% endif %}
+            </div>
         </div>
         <h2>{{ module.name }}</h2>
         <p>{{ module.description }}</p>

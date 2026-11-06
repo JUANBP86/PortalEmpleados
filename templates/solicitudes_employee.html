@@ -7,18 +7,35 @@
         <h1>Solicitudes laborales</h1>
         <p class="muted">Solicite una certificación laboral o el desprendible de un período de nómina.</p>
     </div>
-    <a class="button button-secondary" href="{{ url_for('home') }}">Volver al inicio</a>
+    <a class="button button-secondary" href="{{ url_for('home') }}">← Volver al inicio</a>
 </div>
 
+{# ── Dos cards de solicitud lado a lado ── #}
 <section class="service-request-grid" aria-label="Crear una solicitud">
-    <article class="admin-link service-request-panel">
-        <h2>Certificación laboral</h2>
-        <p class="muted">Talento Humano preparará el documento y lo entregará en este portal.</p>
+
+    <article class="admin-link admin-link-form service-request-panel">
+        <div class="service-panel-header">
+            <span class="service-panel-icon" aria-hidden="true">
+                {# Ícono: documento con sello #}
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                    <polyline points="14 2 14 8 20 8"/>
+                    <line x1="9" y1="13" x2="15" y2="13"/>
+                    <line x1="9" y1="17" x2="13" y2="17"/>
+                </svg>
+            </span>
+            <div>
+                <h2>Certificación laboral</h2>
+                <p class="muted service-panel-desc">Talento Humano preparará el documento y lo entregará en este portal.</p>
+            </div>
+        </div>
         <form method="post" class="form-stack service-request-form">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <input type="hidden" name="request_type" value="labor_certificate">
             <label for="certificate-purpose">Uso o detalle de la solicitud (opcional)
-                <textarea id="certificate-purpose" name="purpose" maxlength="1000" rows="3"></textarea>
+                <textarea id="certificate-purpose" name="purpose" maxlength="1000" rows="3"
+                          placeholder="Ej.: Para trámite bancario, visa, entidad educativa…"></textarea>
             </label>
             <label class="confirmation-label">
                 <input name="employee_confirmation" type="checkbox" value="yes" required>
@@ -28,9 +45,23 @@
         </form>
     </article>
 
-    <article class="admin-link service-request-panel">
-        <h2>Desprendible de nómina</h2>
-        <p class="muted">Seleccione el período del desprendible que necesita.</p>
+    <article class="admin-link admin-link-form service-request-panel">
+        <div class="service-panel-header">
+            <span class="service-panel-icon" aria-hidden="true">
+                {# Ícono: billete / nómina #}
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2" y="5" width="20" height="14" rx="2"/>
+                    <line x1="2" y1="10" x2="22" y2="10"/>
+                    <line x1="6" y1="15" x2="10" y2="15"/>
+                    <line x1="14" y1="15" x2="18" y2="15"/>
+                </svg>
+            </span>
+            <div>
+                <h2>Desprendible de nómina</h2>
+                <p class="muted service-panel-desc">Seleccione el período del desprendible que necesita.</p>
+            </div>
+        </div>
         <form method="post" class="form-stack service-request-form">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <input type="hidden" name="request_type" value="payslip">
@@ -53,14 +84,23 @@
             <button class="button button-primary" type="submit">Solicitar desprendible</button>
         </form>
     </article>
+
 </section>
 
+{# ── Historial ── #}
 <section class="admin-link">
     <h2>Mis solicitudes</h2>
+    {% if service_requests %}
     <div class="table-wrap">
         <table>
             <thead>
-                <tr><th>Tipo</th><th>Detalle</th><th>Fecha</th><th>Estado</th><th>Documento</th></tr>
+                <tr>
+                    <th>Tipo</th>
+                    <th>Detalle</th>
+                    <th>Fecha</th>
+                    <th>Estado</th>
+                    <th>Documento</th>
+                </tr>
             </thead>
             <tbody>
                 {% for item in service_requests %}
@@ -68,24 +108,41 @@
                     <td>{{ "Certificación laboral" if item["request_type"] == "labor_certificate" else "Desprendible de nómina" }}</td>
                     <td>
                         {% if item["request_type"] == "payslip" %}
-                        {{ months[item["payroll_month"] - 1] }} {{ item["payroll_year"] }}
+                            {{ months[item["payroll_month"] - 1] }} {{ item["payroll_year"] }}
                         {% else %}
-                        {{ item["purpose"] or "—" }}
+                            {{ item["purpose"] or "—" }}
                         {% endif %}
                     </td>
-                    <td>{{ item["created_at"] }}</td>
-                    <td>{{ "Pendiente de atención" if item["status"] == "pending" else "Documento disponible" }}</td>
+                    <td>{{ item["created_at"] | fecha }}</td>
+                    <td>
+                        <span class="status-badge {{ 'status-pending' if item['status'] == 'pending' else 'status-completed' }}">
+                            {{ "Pendiente" if item["status"] == "pending" else "Disponible" }}
+                        </span>
+                    </td>
                     <td>
                         {% if item["status"] == "completed" %}
-                        <a href="{{ url_for('employee_service_request_document', request_id=item['id']) }}">Descargar PDF</a>
+                        <a href="{{ url_for('employee_service_request_document', request_id=item['id']) }}">
+                            ↓ Descargar PDF
+                        </a>
                         {% else %}—{% endif %}
                     </td>
                 </tr>
-                {% else %}
-                <tr><td colspan="5">Todavía no tienes solicitudes laborales.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
+    {% else %}
+    <div class="empty-state">
+        <span class="empty-state-icon" aria-hidden="true">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                <polyline points="14 2 14 8 20 8"/>
+            </svg>
+        </span>
+        <p>Todavía no tienes solicitudes laborales.</p>
+        <span>Usa los formularios de arriba para crear una.</span>
+    </div>
+    {% endif %}
 </section>
 {% endblock %}
