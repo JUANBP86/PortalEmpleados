@@ -4,12 +4,14 @@ import tempfile
 import unittest
 from io import BytesIO
 from pathlib import Path
+from unittest.mock import patch
 
 _temporary_directory = tempfile.TemporaryDirectory()
 os.environ["PORTAL_SECRET_KEY"] = "test-secret-key-" * 5
 os.environ["PORTAL_DB_PATH"] = str(
     Path(_temporary_directory.name) / "portal-test.db"
 )
+os.environ["PORTAL_DATABASE_URL"] = ""
 os.environ["PORTAL_SUPPORTS_DIR"] = str(
     Path(_temporary_directory.name) / "supports"
 )
@@ -23,6 +25,7 @@ os.environ["SALIDAS_URL"] = "https://salidas.example.test/salidas"
 os.environ["CAPACITACION_URL"] = "javascript:alert(1)"
 
 import app as portal
+import portal.application as portal_application
 import portal_db
 from portal_db import (
     connection_scope,
@@ -36,7 +39,11 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 class PortalTestCase(unittest.TestCase):
     def setUp(self):
-        portal.app.config.update(TESTING=True, WTF_CSRF_ENABLED=False)
+        portal.app.config.update(
+            TESTING=True,
+            WTF_CSRF_ENABLED=False,
+            EMPLOYEE_ONLY_MODE=False,
+        )
         with connection_scope() as connection:
             connection.execute("DELETE FROM employee_service_requests")
             connection.execute("DELETE FROM incapacity_requests")
@@ -44,6 +51,17 @@ class PortalTestCase(unittest.TestCase):
             connection.execute("DELETE FROM login_attempts")
             connection.execute("DELETE FROM users")
         self.client = portal.app.test_client()
+
+    def test_server_uses_configured_host_and_port(self):
+        with patch.object(portal_application, "serve") as serve, patch.dict(
+            os.environ,
+            {"PORTAL_HOST": "127.0.0.1", "PORTAL_PORT": "8511"},
+        ), patch("sys.argv", ["app.py"]):
+            portal.main()
+
+        serve.assert_called_once_with(
+            portal.app, host="127.0.0.1", port=8511
+        )
 
     def csrf_token(self):
         self.client.get("/login")
@@ -110,6 +128,168 @@ class PortalTestCase(unittest.TestCase):
             support_name,
             str(support_path),
         )
+
+    def test_dashboard_greeting_shows_first_name_and_first_surname(self):
+        create_user(
+            "9988776655",
+            "PÉREZ GÓMEZ ANA MARÍA",
+            "employee",
+            generate_password_hash("6655"),
+        )
+        self.login("9988776655", "6655")
+
+        response = self.client.get("/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Hola, Ana Pérez".encode(), response.data)
+        self.assertRegex(
+            response.get_data(as_text=True),
+            r"Empleado\s+·\s+PORTAL DE EMPLEADOS",
+        )
+
+    def test_non_employee_dashboard_keeps_hr_portal_label(self):
+        self.create_admin()
+        self.login("123456789", "password-admin-segura")
+
+        response = self.client.get("/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertRegex(
+            response.get_data(as_text=True),
+            r"Administrador\s+·\s+PORTAL DE TALENTO HUMANO",
+        )
+
+    def test_employee_only_mode_rejects_other_roles_and_private_routes(self):
+        self.create_admin()
+        self.assertEqual(
+            self.login("123456789", "password-admin-segura").status_code,
+            302,
+        )
+        portal.app.config["EMPLOYEE_ONLY_MODE"] = True
+
+        self.assertEqual(self.client.get("/admin/usuarios").status_code, 404)
+        with self.client.session_transaction() as state:
+            self.assertNotIn("user_id", state)
+
+        response = self.client.get("/")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            self.login("123456789", "password-admin-segura").status_code,
+            401,
+        )
+        self.assertEqual(self.client.get("/th/permisos").status_code, 404)
+        self.assertEqual(self.client.get("/nomina/resumen").status_code, 404)
+        self.assertEqual(
+            self.client.post("/solicitudes/1/atender").status_code,
+            404,
+        )
+
+    def test_employee_only_mode_allows_employee_routes(self):
+        self.create_employee()
+        portal.app.config["EMPLOYEE_ONLY_MODE"] = True
+
+        self.assertEqual(self.login("9876543210", "3210").status_code, 302)
+        self.assertEqual(self.client.get("/").status_code, 200)
+        self.assertEqual(self.client.get("/permisos").status_code, 200)
+        self.assertEqual(self.client.get("/incapacidades").status_code, 200)
+        self.assertEqual(self.client.get("/solicitudes").status_code, 200)
+        self.assertEqual(self.client.get("/health").status_code, 200)
+
+    def test_employee_request_pages_show_decisions_and_responses(self):
+        employee_id = self.create_employee()
+        create_permission_request(
+            employee_id,
+            "2026-11-04",
+            "09:00",
+            "10:00",
+            1,
+            "Personal",
+            "Trámite personal",
+            None,
+            None,
+        )
+        self.create_incapacity(employee_id, Path(_temporary_directory.name) / "incapacity.pdf")
+        create_employee_service_request(
+            employee_id, "labor_certificate", "Trámite bancario"
+        )
+        with connection_scope() as connection:
+            connection.execute(
+                """
+                UPDATE permission_requests
+                SET status = 'rejected', hr_note = 'Falta información'
+                WHERE employee_id = ?
+                """,
+                (employee_id,),
+            )
+            connection.execute(
+                """
+                UPDATE incapacity_requests
+                SET status = 'payroll_pending', hr_note = 'Aprobada por Talento Humano'
+                WHERE employee_id = ?
+                """,
+                (employee_id,),
+            )
+            connection.execute(
+                """
+                UPDATE employee_service_requests
+                SET status = 'completed', processor_note = 'Documento listo',
+                    processed_at = '2026-11-05T12:00:00'
+                WHERE employee_id = ?
+                """,
+                (employee_id,),
+            )
+
+        self.login("9876543210", "3210")
+        permission_page = self.client.get("/permisos")
+        self.assertIn(b"No aprobado", permission_page.data)
+        self.assertIn(b"Falta informaci\xc3\xb3n", permission_page.data)
+
+        incapacity_page = self.client.get("/incapacidades")
+        self.assertIn(b"Aprobada", incapacity_page.data)
+        self.assertIn(b"Aprobada por Talento Humano", incapacity_page.data)
+
+        service_page = self.client.get("/solicitudes")
+        self.assertIn(b"Documento disponible", service_page.data)
+        self.assertIn(b"Documento listo", service_page.data)
+        self.assertIn(b"Descargar documento", service_page.data)
+
+    def test_payroll_can_preview_permission_image_only_after_th_approval(self):
+        employee_id = self.create_employee()
+        self.create_payroll()
+        support_path = portal.SUPPORT_DIRECTORY / "permission-support.jpg"
+        support_path.parent.mkdir(parents=True, exist_ok=True)
+        support_path.write_bytes(b"\xff\xd8\xff" + b"preview")
+        request_id = create_permission_request(
+            employee_id,
+            "2026-11-04",
+            "09:00",
+            "10:00",
+            1,
+            "Cita médica",
+            "Cita de control",
+            "soporte.jpg",
+            str(support_path),
+        )
+        self.login("1111222233", "2233")
+
+        self.assertEqual(
+            self.client.get(f"/permisos/{request_id}/soporte").status_code,
+            404,
+        )
+        with connection_scope() as connection:
+            connection.execute(
+                "UPDATE permission_requests SET status = 'payroll_pending' "
+                "WHERE id = ?",
+                (request_id,),
+            )
+
+        preview = self.client.get(f"/permisos/{request_id}/soporte")
+        self.assertEqual(preview.status_code, 200)
+        self.assertEqual(preview.mimetype, "image/jpeg")
+        self.assertIn("inline", preview.headers["Content-Disposition"])
+        self.assertIn("no-store", preview.headers["Cache-Control"])
+        preview.close()
 
     def test_admin_can_create_employee_with_last_four_password(self):
         self.create_admin()
@@ -666,6 +846,38 @@ class PortalTestCase(unittest.TestCase):
         self.assertIn(b"Otro empleado", completed.data)
         self.assertNotIn(b"Marcar como procesado", completed.data)
 
+    def test_payroll_summary_counts_only_incapacity_days_in_selected_month(self):
+        employee_id = self.create_employee()
+        self.create_payroll()
+        support_path = Path(_temporary_directory.name) / "summary-support.pdf"
+        support_path.write_bytes(b"%PDF-1.4\ncertificado")
+        for start_date, end_date, duration_days in (
+            ("2026-10-30", "2026-11-02", 4),
+            ("2026-11-30", "2026-12-02", 3),
+        ):
+            create_incapacity_request(
+                employee_id,
+                start_date,
+                end_date,
+                duration_days,
+                "",
+                "",
+                "certificado.pdf",
+                str(support_path),
+            )
+        with connection_scope() as connection:
+            connection.execute(
+                "UPDATE incapacity_requests SET status = 'payroll_pending'"
+            )
+
+        self.login("1111222233", "2233")
+        response = self.client.get("/nomina/resumen?anio=2026&mes=11")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Empleado de prueba", response.data)
+        self.assertIn(b"3 d\xc3\xadas", response.data)
+        self.assertIn(b">2</td>", response.data)
+
     def test_admin_cannot_review_permissions(self):
         self.create_admin()
         self.login("123456789", "password-admin-segura")
@@ -850,7 +1062,7 @@ class PortalTestCase(unittest.TestCase):
         self.login("1111222233", "2233")
         payroll_response = self.client.get("/nomina/incapacidades")
         self.assertEqual(payroll_response.status_code, 200)
-        self.assertIn(b"2026-11-04", payroll_response.data)
+        self.assertIn(b"4 nov. 2026", payroll_response.data)
         self.assertIn(b"3 d\xc3\xadas", payroll_response.data)
         self.assertIn(b"Vista previa del certificado m\xc3\xa9dico", payroll_response.data)
         self.assertNotIn(b"EPS confidencial", payroll_response.data)
@@ -1062,12 +1274,17 @@ class PortalTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Descontable del salario:</strong>", response.data)
         self.assertIn("Sí".encode(), response.data)
+        self.assertIn(b"Vista previa del soporte", response.data)
         self.assertNotIn("Consulta de control".encode(), response.data)
         self.assertNotIn(b"certificado.pdf", response.data)
-        self.assertEqual(
-            self.client.get(f"/permisos/{request_id}/soporte").status_code,
-            403,
+        permission_preview = self.client.get(
+            f"/permisos/{request_id}/soporte"
         )
+        self.assertEqual(permission_preview.status_code, 200)
+        self.assertEqual(permission_preview.mimetype, "application/pdf")
+        self.assertIn("inline", permission_preview.headers["Content-Disposition"])
+        self.assertIn("no-store", permission_preview.headers["Cache-Control"])
+        permission_preview.close()
         response = self.client.post(
             f"/nomina/permisos/{request_id}/procesar",
             data={"csrf_token": self.csrf_token(), "note": "Incluido en nómina"},

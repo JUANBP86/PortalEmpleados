@@ -62,8 +62,10 @@
         </div>
     </div>
     {% if permission_requests %}
-    <div class="table-wrap" style="margin-top:16px;">
-        <table>
+    <div class="table-wrap report-table-wrap" style="margin-top:16px;"
+         role="region" aria-label="Tabla de permisos; desplázate horizontalmente para ver todas las columnas"
+         tabindex="0">
+        <table class="report-table report-permissions-table">
             <thead>
                 <tr>
                     <th>Empleado</th>
@@ -140,8 +142,10 @@
         </div>
     </div>
     {% if incapacity_requests %}
-    <div class="table-wrap" style="margin-top:16px;">
-        <table>
+    <div class="table-wrap report-table-wrap" style="margin-top:16px;"
+         role="region" aria-label="Tabla de incapacidades; desplázate horizontalmente para ver todas las columnas"
+         tabindex="0">
+        <table class="report-table report-incapacities-table">
             <thead>
                 <tr>
                     <th>Empleado</th>

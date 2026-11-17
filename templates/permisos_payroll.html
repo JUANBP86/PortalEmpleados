@@ -14,7 +14,9 @@
 
 <section class="request-list permission-request-list" aria-label="Permisos pendientes de nómina">
     {% for item in permission_requests %}
-    <article class="request-card permission-request-card">
+    <article class="request-card permission-request-card
+        {% if item['status'] == 'payroll_pending' %}card-payroll
+        {% else %}card-completed{% endif %}">
 
         {# ── Header: nombre + estado ── #}
         <div class="permission-card-header">
@@ -37,7 +39,7 @@
             <span><strong>Horario</strong>{{ item["start_time"] }}–{{ item["end_time"] }}</span>
             <span><strong>Duración</strong>{{ "%.2f"|format(item["duration_hours"]) }} h</span>
             <span><strong>Tipo</strong>{{ item["reason_type"] }}</span>
-            <span><strong>Descontable</strong>
+            <span><strong>Descontable del salario:</strong>
                 {% if item["payroll_discount"] %}
                     <span class="discount-yes">Sí</span>
                 {% else %}
@@ -45,6 +47,16 @@
                 {% endif %}
             </span>
         </div>
+
+        {% if item["support_path"] %}
+        <div class="permission-support-row payroll-support-row">
+            <a class="button button-secondary support-download"
+               href="{{ url_for('permission_support', request_id=item['id']) }}"
+               target="_blank" rel="noopener noreferrer">
+                Vista previa del soporte
+            </a>
+        </div>
+        {% endif %}
 
         {# ── Decisión de TH ── #}
         <p class="permission-reason">
@@ -59,10 +71,10 @@
                 Registrar procesamiento
                 <span class="review-hint">Marcar como procesado</span>
             </summary>
-            <div style="padding: 14px 20px 6px;">
+            <div class="payroll-processing-wrap">
                 <form method="post"
                       action="{{ url_for('process_payroll_permission', request_id=item['id']) }}"
-                      class="payroll-form">
+                      class="payroll-form payroll-processing-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <label for="payroll-note-{{ item['id'] }}">Observación de Nómina (opcional)
                         <input id="payroll-note-{{ item['id'] }}" name="note" maxlength="1000"

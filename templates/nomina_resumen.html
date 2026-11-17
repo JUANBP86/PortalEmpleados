@@ -1,0 +1,239 @@
+{% extends "base.html" %}
+{% block title %}Resumen de nómina {{ month_name }} {{ year }} | Talento Humano{% endblock %}
+{% block content %}
+
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">NÓMINA · NOVEDADES MENSUALES</p>
+        <h1>Resumen de {{ month_name }} {{ year }}</h1>
+        <p class="muted">
+            Permisos e incapacidades procesados del
+            {{ first_day | fecha }} al {{ last_day | fecha }}.
+            Solo incluye registros aprobados por Talento Humano.
+        </p>
+    </div>
+    <a class="button button-secondary" href="{{ url_for('home') }}">← Volver al inicio</a>
+</div>
+
+{# ── Selector de período ── #}
+<section class="admin-link summary-period-panel">
+    <div style="margin-bottom:14px;">
+        <p class="eyebrow" style="margin:0 0 2px;">PERÍODO</p>
+        <h2 style="margin:0; font-size:16px;">Seleccionar mes</h2>
+    </div>
+    <form method="get" action="{{ url_for('payroll_summary') }}" class="summary-period-form">
+        <label for="mes">Mes
+            <select id="mes" name="mes">
+                {% set meses = ["Enero","Febrero","Marzo","Abril","Mayo","Junio",
+                                "Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"] %}
+                {% for m in meses %}
+                <option value="{{ loop.index }}" {{ "selected" if loop.index == month }}>
+                    {{ m }}
+                </option>
+                {% endfor %}
+            </select>
+        </label>
+        <label for="anio">Año
+            <input id="anio" name="anio" type="number"
+                   min="2020" max="{{ today.year }}" value="{{ year }}" required>
+        </label>
+        <div class="summary-period-actions">
+            <button class="button button-primary" type="submit">Ver resumen</button>
+            {% if employees %}
+            <a class="button button-secondary"
+               href="{{ url_for('payroll_summary', mes=month, anio=year, formato='csv') }}">
+                ↓ Exportar para Siigo
+            </a>
+            {% endif %}
+        </div>
+    </form>
+</section>
+
+{# ── Tarjetas de totales ── #}
+{% if employees %}
+{% set total_permisos      = employees | sum(attribute='num_permisos') %}
+{% set total_horas         = employees | sum(attribute='total_horas') %}
+{% set total_descontables  = employees | sum(attribute='horas_descontables') %}
+{% set total_incapacidades = employees | sum(attribute='num_incapacidades') %}
+{% set total_dias_incap    = employees | sum(attribute='dias_incapacidad') %}
+{% set empleados_con_novedad = employees | length %}
+
+<div class="summary-kpi-grid">
+    <div class="summary-kpi">
+        <span class="summary-kpi-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                <circle cx="9" cy="7" r="4"/>
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+            </svg>
+        </span>
+        <div>
+            <span class="summary-kpi-value">{{ empleados_con_novedad }}</span>
+            <span class="summary-kpi-label">Empleados con novedad</span>
+        </div>
+    </div>
+    <div class="summary-kpi">
+        <span class="summary-kpi-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2"/>
+                <line x1="16" y1="2" x2="16" y2="6"/>
+                <line x1="8"  y1="2" x2="8"  y2="6"/>
+                <line x1="3"  y1="10" x2="21" y2="10"/>
+            </svg>
+        </span>
+        <div>
+            <span class="summary-kpi-value">{{ total_permisos }}</span>
+            <span class="summary-kpi-label">Permisos en el período</span>
+        </div>
+    </div>
+    <div class="summary-kpi summary-kpi-warn">
+        <span class="summary-kpi-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"/>
+                <polyline points="12 6 12 12 16 14"/>
+            </svg>
+        </span>
+        <div>
+            <span class="summary-kpi-value">{{ "%.2f"|format(total_descontables) }} h</span>
+            <span class="summary-kpi-label">Horas a descontar</span>
+        </div>
+    </div>
+    <div class="summary-kpi summary-kpi-info">
+        <span class="summary-kpi-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
+            </svg>
+        </span>
+        <div>
+            <span class="summary-kpi-value">{{ total_dias_incap }} días</span>
+            <span class="summary-kpi-label">Días de incapacidad</span>
+        </div>
+    </div>
+</div>
+
+{# ── Tabla principal ── #}
+<section class="admin-link">
+    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px;">
+        <div>
+            <p class="eyebrow" style="margin:0 0 2px;">DETALLE POR EMPLEADO</p>
+            <h2 style="margin:0; font-size:17px;">
+                Novedades
+                <span class="report-count">({{ empleados_con_novedad }})</span>
+            </h2>
+        </div>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Empleado</th>
+                    <th>Cédula (NIT)</th>
+                    <th>Área</th>
+                    <th title="Número de permisos en el período"># Permisos</th>
+                    <th title="Suma total de horas de permiso">Total horas</th>
+                    <th title="Horas que generan descuento salarial">Horas descontables</th>
+                    <th title="Horas que NO generan descuento">Horas no descontables</th>
+                    <th title="Número de incapacidades en el período"># Incapacidades</th>
+                    <th title="Días de incapacidad que caen en este período">Días incapacidad</th>
+                    <th>Estado</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for emp in employees %}
+                <tr class="{% if emp.horas_descontables > 0 or emp.dias_incapacidad > 0 %}summary-row-highlight{% endif %}">
+                    <td><strong>{{ emp.nombre }}</strong></td>
+                    <td>{{ emp.cedula }}</td>
+                    <td>{{ emp.area }}</td>
+                    <td class="summary-num">{{ emp.num_permisos if emp.num_permisos > 0 else "—" }}</td>
+                    <td class="summary-num">
+                        {% if emp.total_horas > 0 %}
+                        {{ "%.2f"|format(emp.total_horas) }} h
+                        {% else %}—{% endif %}
+                    </td>
+                    <td class="summary-num">
+                        {% if emp.horas_descontables > 0 %}
+                        <span class="summary-badge summary-badge-warn">
+                            {{ "%.2f"|format(emp.horas_descontables) }} h
+                        </span>
+                        {% else %}—{% endif %}
+                    </td>
+                    <td class="summary-num">
+                        {% if emp.horas_no_descontables > 0 %}
+                        {{ "%.2f"|format(emp.horas_no_descontables) }} h
+                        {% else %}—{% endif %}
+                    </td>
+                    <td class="summary-num">{{ emp.num_incapacidades if emp.num_incapacidades > 0 else "—" }}</td>
+                    <td class="summary-num">
+                        {% if emp.dias_incapacidad > 0 %}
+                        <span class="summary-badge summary-badge-info">
+                            {{ emp.dias_incapacidad }} días
+                        </span>
+                        {% else %}—{% endif %}
+                    </td>
+                    <td>
+                        {% if emp.horas_descontables > 0 or emp.dias_incapacidad > 0 %}
+                        <span class="status-badge status-payroll_pending">Con descuento</span>
+                        {% else %}
+                        <span class="status-badge status-completed">Sin descuento</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+            <tfoot>
+                <tr class="summary-totals-row">
+                    <td colspan="3"><strong>Totales del período</strong></td>
+                    <td class="summary-num"><strong>{{ total_permisos }}</strong></td>
+                    <td class="summary-num"><strong>{{ "%.2f"|format(total_horas) }} h</strong></td>
+                    <td class="summary-num"><strong>{{ "%.2f"|format(total_descontables) }} h</strong></td>
+                    <td class="summary-num"><strong>{{ "%.2f"|format(employees | sum(attribute='horas_no_descontables')) }} h</strong></td>
+                    <td class="summary-num"><strong>{{ total_incapacidades }}</strong></td>
+                    <td class="summary-num"><strong>{{ total_dias_incap }} días</strong></td>
+                    <td></td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+
+    {# ── Nota de uso para Siigo ── #}
+    <div class="summary-siigo-note">
+        <span class="summary-siigo-note-icon" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="12" y1="8" x2="12" y2="12"/>
+                <line x1="12" y1="16" x2="12.01" y2="16"/>
+            </svg>
+        </span>
+        <p>
+            Para ingresar las novedades en <strong>Siigo Pymes</strong>, usa el CSV exportado como guía.
+            En Siigo ve a <em>Nómina y RRHH → Manejo de Novedades → Captura de Novedades Generales</em>
+            e ingresa el <strong>NIT</strong> (cédula), concepto, fechas y número de horas o días por cada empleado.
+        </p>
+    </div>
+</section>
+
+{% else %}
+{# ── Estado vacío ── #}
+<div class="admin-link">
+    <div class="empty-state">
+        <span class="empty-state-icon" aria-hidden="true">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2"/>
+                <line x1="16" y1="2" x2="16" y2="6"/>
+                <line x1="8"  y1="2" x2="8"  y2="6"/>
+                <line x1="3"  y1="10" x2="21" y2="10"/>
+            </svg>
+        </span>
+        <p>No hay novedades en {{ month_name }} {{ year }}.</p>
+        <span>No se encontraron permisos ni incapacidades aprobados en este período.</span>
+    </div>
+</div>
+{% endif %}
+
+{% endblock %}

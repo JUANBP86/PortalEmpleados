@@ -10,10 +10,20 @@
     <a class="button button-secondary" href="{{ url_for('home') }}">← Volver al inicio</a>
 </div>
 
-{# ── Dos cards de solicitud lado a lado ── #}
-<section class="service-request-grid" aria-label="Crear una solicitud">
+<section class="admin-link service-request-selector" aria-label="Elegir una solicitud">
+    <label for="service-request-type">¿Qué deseas solicitar?
+        <select id="service-request-type" name="service_request_type">
+            <option value="">Selecciona una opción</option>
+            <option value="labor_certificate">Certificación laboral</option>
+            <option value="payslip">Desprendible de nómina</option>
+        </select>
+    </label>
+    <p class="muted service-request-hint">Elige una opción para ver el formulario correspondiente.</p>
+</section>
 
-    <article class="admin-link admin-link-form service-request-panel">
+<section class="service-request-grid" aria-label="Formulario de solicitud">
+
+    <article class="admin-link admin-link-form service-request-panel" data-request-panel="labor_certificate">
         <div class="service-panel-header">
             <span class="service-panel-icon" aria-hidden="true">
                 {# Ícono: documento con sello #}
@@ -45,7 +55,7 @@
         </form>
     </article>
 
-    <article class="admin-link admin-link-form service-request-panel">
+    <article class="admin-link admin-link-form service-request-panel" data-request-panel="payslip">
         <div class="service-panel-header">
             <span class="service-panel-icon" aria-hidden="true">
                 {# Ícono: billete / nómina #}
@@ -90,46 +100,47 @@
 {# ── Historial ── #}
 <section class="admin-link">
     <h2>Mis solicitudes</h2>
+    <p class="muted employee-requests-intro">Consulta el avance, las respuestas y los documentos que te han entregado.</p>
     {% if service_requests %}
-    <div class="table-wrap">
-        <table>
-            <thead>
-                <tr>
-                    <th>Tipo</th>
-                    <th>Detalle</th>
-                    <th>Fecha</th>
-                    <th>Estado</th>
-                    <th>Documento</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for item in service_requests %}
-                <tr>
-                    <td>{{ "Certificación laboral" if item["request_type"] == "labor_certificate" else "Desprendible de nómina" }}</td>
-                    <td>
-                        {% if item["request_type"] == "payslip" %}
-                            {{ months[item["payroll_month"] - 1] }} {{ item["payroll_year"] }}
-                        {% else %}
-                            {{ item["purpose"] or "—" }}
-                        {% endif %}
-                    </td>
-                    <td>{{ item["created_at"] | fecha }}</td>
-                    <td>
-                        <span class="status-badge {{ 'status-pending' if item['status'] == 'pending' else 'status-completed' }}">
-                            {{ "Pendiente" if item["status"] == "pending" else "Disponible" }}
-                        </span>
-                    </td>
-                    <td>
-                        {% if item["status"] == "completed" %}
-                        <a href="{{ url_for('employee_service_request_document', request_id=item['id']) }}">
-                            ↓ Descargar PDF
-                        </a>
-                        {% else %}—{% endif %}
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+    <div class="request-list permission-request-list employee-request-list">
+        {% for item in service_requests %}
+        <article class="request-card permission-request-card employee-request-card
+            {{ 'card-pending' if item['status'] == 'pending' else 'card-completed' }}">
+            <div class="permission-card-header">
+                <div class="permission-employee">
+                    <h2>{{ "Certificación laboral" if item["request_type"] == "labor_certificate" else "Desprendible de nómina" }}</h2>
+                    <p class="muted">Solicitado el {{ item["created_at"] | fecha }}</p>
+                </div>
+                <span class="status-badge permission-status {{ 'status-pending' if item['status'] == 'pending' else 'status-completed' }}">
+                    {{ "En espera de atención" if item["status"] == "pending" else "Documento disponible" }}
+                </span>
+            </div>
+            <div class="permission-facts">
+                {% if item["request_type"] == "payslip" %}
+                <span><strong>Período</strong>{{ months[item["payroll_month"] - 1] }} {{ item["payroll_year"] }}</span>
+                {% else %}
+                <span><strong>Uso o detalle</strong>{{ item["purpose"] or "No especificado" }}</span>
+                {% endif %}
+            </div>
+            {% if item["processor_note"] %}
+            <div class="permission-review-note employee-response-note">
+                <strong>Mensaje del área responsable</strong>
+                <p>{{ item["processor_note"] }}</p>
+            </div>
+            {% elif item["status"] == "pending" %}
+            <p class="employee-waiting-message">El área responsable aún no ha enviado una respuesta. Puedes volver a esta página para consultar novedades.</p>
+            {% endif %}
+            {% if item["status"] == "completed" %}
+            <div class="permission-support-row">
+                <a class="button button-primary support-download"
+                   href="{{ url_for('employee_service_request_document', request_id=item['id']) }}">Descargar documento</a>
+                {% if item["processed_at"] %}
+                <span class="employee-processed-date">Atendida el {{ item["processed_at"] | fecha }}</span>
+                {% endif %}
+            </div>
+            {% endif %}
+        </article>
+        {% endfor %}
     </div>
     {% else %}
     <div class="empty-state">
@@ -145,4 +156,5 @@
     </div>
     {% endif %}
 </section>
+<script src="{{ url_for('static', filename='js/solicitudes.js', v=1) }}" defer></script>
 {% endblock %}

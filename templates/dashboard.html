@@ -1,11 +1,14 @@
 {% extends "base.html" %}
-{% block title %}Inicio | Talento Humano{% endblock %}
+{% block title %}Inicio | Portal{% endblock %}
 {% block content %}
 <section class="welcome">
     <div>
-        <p class="eyebrow">{{ role_title }} · PORTAL DE TALENTO HUMANO</p>
-        <h1>Hola, {{ current_user["nombre"].split()[0] }}</h1>
-        <p>Estas son las tareas disponibles para ti. Elige una para continuar.</p>
+        <p class="eyebrow">
+            {{ role_title }} ·
+            {{ "PORTAL DE EMPLEADOS" if current_user["role"] == "employee" else "PORTAL DE TALENTO HUMANO" }}
+        </p>
+        <h1>Hola, {{ current_user["nombre"] | nombre_saludo }}</h1>
+        <p>Estas son las vistas disponibles para ti. Elige una para continuar.</p>
     </div>
     <span class="welcome-badge"><span class="welcome-badge-dot" aria-hidden="true"></span>{{ role_title }}</span>
 </section>

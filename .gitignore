@@ -3,3 +3,4 @@
 __pycache__/
 *.py[cod]
 instance/*.db
+instance/portal_employee_secret.txt

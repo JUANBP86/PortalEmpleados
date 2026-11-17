@@ -14,7 +14,11 @@
 
 <section class="request-list permission-request-list" aria-label="Lista de solicitudes de permiso">
     {% for item in permission_requests %}
-    <article class="request-card permission-request-card">
+    <article class="request-card permission-request-card
+        {% if item['status'] == 'pending' %}card-pending
+        {% elif item['status'] == 'payroll_pending' %}card-payroll
+        {% elif item['status'] == 'rejected' %}card-rejected
+        {% else %}card-completed{% endif %}">
 
         {# ── Header ── #}
         <div class="permission-card-header">

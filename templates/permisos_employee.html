@@ -62,47 +62,60 @@
 
 <section class="admin-link">
     <h2>Mis solicitudes</h2>
+    <p class="muted employee-requests-intro">Consulta aquí el avance y las observaciones de cada permiso.</p>
     {% if permission_requests %}
-    <div class="table-wrap">
-        <table>
-            <thead>
-                <tr>
-                    <th>Fecha</th><th>Horario</th><th>Motivo</th>
-                    <th>Estado</th><th>Descuento</th><th>Soporte</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for item in permission_requests %}
-                <tr>
-                    <td>{{ item["requested_date"] | fecha }}</td>
-                    <td>{{ item["start_time"] }}–{{ item["end_time"] }}</td>
-                    <td>{{ item["reason_type"] }}</td>
-                    <td>
-                        <span class="status-badge
-                            {% if item['status'] == 'pending' %}status-pending
-                            {% elif item['status'] == 'payroll_pending' %}status-payroll_pending
-                            {% elif item['status'] == 'rejected' %}status-rejected
-                            {% else %}status-completed{% endif %}">
-                            {% if item["status"] == "pending" %}En revisión de TH
-                            {% elif item["status"] == "payroll_pending" %}Enviado a Nómina
-                            {% elif item["status"] == "rejected" %}Rechazado
-                            {% else %}Procesado por Nómina{% endif %}
-                        </span>
-                    </td>
-                    <td>
-                        {% if item["payroll_discount"] is none %}Pendiente
-                        {% elif item["payroll_discount"] %}Sí
-                        {% else %}No{% endif %}
-                    </td>
-                    <td>
-                        {% if item["support_path"] %}
-                        <a href="{{ url_for('permission_support', request_id=item['id']) }}">Descargar</a>
-                        {% else %}—{% endif %}
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+    <div class="request-list permission-request-list employee-request-list">
+        {% for item in permission_requests %}
+        <article class="request-card permission-request-card employee-request-card
+            {% if item['status'] == 'pending' %}card-pending
+            {% elif item['status'] == 'payroll_pending' %}card-payroll
+            {% elif item['status'] == 'rejected' %}card-rejected
+            {% else %}card-completed{% endif %}">
+            <div class="permission-card-header">
+                <div class="permission-employee">
+                    <h2>Permiso · {{ item["requested_date"] | fecha }}</h2>
+                    <p class="muted">Enviado el {{ item["created_at"] | fecha }}</p>
+                </div>
+                <span class="status-badge permission-status status-{{ item['status'] }}">
+                    {% if item["status"] == "pending" %}En revisión de Talento Humano
+                    {% elif item["status"] == "payroll_pending" %}Aprobado · En gestión de Nómina
+                    {% elif item["status"] == "rejected" %}No aprobado
+                    {% else %}Completado por Nómina{% endif %}
+                </span>
+            </div>
+            <div class="permission-facts">
+                <span><strong>Horario</strong>{{ item["start_time"] }}–{{ item["end_time"] }}</span>
+                <span><strong>Motivo</strong>{{ item["reason_type"] }}</span>
+                {% if item["payroll_discount"] is not none %}
+                <span><strong>Descuento de nómina</strong>{{ "Sí" if item["payroll_discount"] else "No" }}</span>
+                {% endif %}
+            </div>
+            <p class="permission-reason"><strong>Detalle</strong>{{ item["reason_detail"] }}</p>
+            {% if item["hr_note"] %}
+            <div class="permission-review-note employee-response-note">
+                <strong>Respuesta de Talento Humano</strong>
+                <p>{{ item["hr_note"] }}</p>
+            </div>
+            {% elif item["status"] == "rejected" %}
+            <div class="permission-review-note employee-response-note">
+                <strong>Respuesta de Talento Humano</strong>
+                <p>No se registró una observación adicional para esta decisión.</p>
+            </div>
+            {% endif %}
+            {% if item["payroll_note"] %}
+            <div class="permission-review-note employee-response-note payroll-response-note">
+                <strong>Actualización de Nómina</strong>
+                <p>{{ item["payroll_note"] }}</p>
+            </div>
+            {% endif %}
+            {% if item["support_path"] %}
+            <div class="permission-support-row">
+                <a class="button button-secondary support-download"
+                   href="{{ url_for('permission_support', request_id=item['id']) }}">Descargar soporte</a>
+            </div>
+            {% endif %}
+        </article>
+        {% endfor %}
     </div>
     {% else %}
     <div class="empty-state">

@@ -2,6 +2,12 @@
 
 Portal independiente para centralizar accesos a los módulos de Talento Humano. El módulo existente `capa` no se modifica; el portal lo abre mediante un enlace configurable.
 
+## Estructura de la aplicación
+
+- `app.py` conserva el punto de entrada usado para iniciar el servidor y crear el primer administrador.
+- `portal/application.py` configura Flask, sesiones, filtros y utilidades compartidas.
+- `portal/routes/` agrupa las rutas por área: panel, reportes, autenticación, administración, empleados, Talento Humano, Nómina y errores.
+
 ## Instalación en Windows
 
 Desde PowerShell, en `D:\juan\talento humano`:
@@ -19,9 +25,32 @@ Genere una clave secreta:
 ```
 
 Copie el resultado en `PORTAL_SECRET_KEY` dentro de `.env`. Ajuste `SALIDAS_URL` y `CAPACITACION_URL` para que apunten a las direcciones que pueden abrir los usuarios desde sus equipos; `localhost` solo funciona en el mismo computador donde se ejecutan los módulos.
+Configure también `PORTAL_DATABASE_URL` con la URL de conexión PostgreSQL proporcionada por quien administra la base. No comparta ni suba `.env` al repositorio. El portal requiere PostgreSQL; `PORTAL_DB_PATH` se usa solo para pruebas y migración.
 
 El portal escucha por defecto en el puerto `8510`. Para cambiarlo, edite `PORTAL_PORT` en `.env`.
 También puede iniciarlo con doble clic en `iniciar.bat`; si ya está activo, abrirá el portal en el navegador en vez de iniciar una segunda instancia.
+Para iniciar a la vez la instancia interna y la restringida a empleados, ejecute `iniciar_ambas.bat`. Abre la instancia interna en el puerto `8510` y la de empleados en `127.0.0.1:8511` por defecto; esta última queda accesible solo desde un proxy inverso en el mismo servidor.
+
+> **⚠ No borre `instance/portal_employee_secret.txt`**
+> El lanzador genera automáticamente una clave aleatoria para la instancia de empleados y la guarda en ese archivo. Si lo elimina, se genera una clave nueva y todas las sesiones activas de empleados quedan inválidas (todos los usuarios tendrán que volver a iniciar sesión). El archivo está excluido de Git para que cada instalación tenga su propia clave independiente.
+
+## Migrar los datos existentes a PostgreSQL
+
+Antes de migrar, configure la conexión en `.env` y haga un respaldo de `instance/portal_th.db`. La base PostgreSQL de destino debe estar vacía; la migración se detiene si encuentra registros para evitar duplicados. Ejecute:
+
+```powershell
+.\.venv\Scripts\python.exe .\migrate_portal_db.py
+```
+
+Opcionalmente, indique una ruta SQLite distinta:
+
+```powershell
+.\.venv\Scripts\python.exe .\migrate_portal_db.py .\instance\portal_th.db
+```
+
+El comando migra usuarios, intentos de inicio de sesión, permisos, incapacidades y solicitudes laborales. Los documentos adjuntos continúan como archivos en el servidor, no dentro de PostgreSQL; al cambiar de servidor, copie también las carpetas de archivos de `instance` y ajuste las rutas configuradas.
+
+El módulo de capacitación es independiente y no se cambia: conserva su almacenamiento actual.
 
 ## Primer acceso
 
@@ -37,6 +66,33 @@ Las cuentas nuevas creadas desde administración usan la cédula como usuario y 
 
 **Advertencia de seguridad:** los últimos cuatro dígitos de la cédula son fáciles de adivinar y solo se usan para el primer ingreso. El control de intentos reduce intentos automatizados, pero no reemplaza MFA o inicio de sesión corporativo. No exponga el portal a Internet con esta política. Para uso en red empresarial, configure HTTPS y establezca `PORTAL_COOKIE_SECURE=true`.
 
+## Instancia pública solo para empleados
+
+`PORTAL_EMPLOYEE_ONLY=true` activa una lista permitida dentro de la aplicación: solo quedan disponibles el inicio/cierre de sesión, cambio de contraseña, dashboard, permisos, incapacidades, solicitudes y sus archivos propios. También rechaza el inicio de sesión de cuentas Admin, TH y Nómina, invalida sus sesiones existentes y responde 404 en las demás rutas.
+
+Actívelo únicamente en una instancia pública separada. Mantenga la instancia interna completa con `PORTAL_EMPLOYEE_ONLY=false` en otro puerto; ambas pueden usar la misma base y carpetas de archivos.
+
+### Requisitos del proxy inverso
+
+La instancia de empleados escucha en `127.0.0.1:8511` — solo acepta conexiones locales. El proxy HTTPS **debe estar en el mismo servidor**. Configuración mínima recomendada:
+
+- El proxy expone HTTPS al exterior y reenvía el tráfico a `http://127.0.0.1:8511`.
+- Bloquear la ruta `/solicitudes/<id>/atender` (corresponde a TH/Nómina, no a empleados).
+- Permitir solo `/`, `/login`, `/logout`, `/cuenta/contrasena`, `/permisos`, `/incapacidades`, `/solicitudes`, `/static/` y sus subrutas.
+- Establecer `PORTAL_COOKIE_SECURE=true` en el entorno de la instancia de empleados.
+
+Si el proxy está en otro equipo, configure `PORTAL_HOST` en el lanzador y restrinja el puerto `8511` al proxy con el firewall. No publique directamente los puertos del portal ni PostgreSQL.
+
+### Clave de sesión de la instancia de empleados
+
+El lanzador (`iniciar_ambas.bat`) genera una clave aleatoria la primera vez y la guarda en `instance/portal_employee_secret.txt`.
+
+> **⚠ No borre ese archivo mientras la instancia esté en uso.** Si se elimina, el lanzador genera una clave nueva y todas las sesiones activas quedan inválidas — todos los empleados deberán volver a iniciar sesión.
+
+El archivo está excluido de Git (`.gitignore`) para que cada instalación tenga su propia clave independiente. Inclúyalo en sus respaldos del servidor junto con la base de datos y los archivos de `instance/`.
+
+El modo empleado no reemplaza contraseñas temporales aleatorias, MFA ni las restricciones de red.
+
 ## Módulos conectados
 
 - **Control de salidas:** `SALIDAS_URL` (por defecto `http://localhost:8501/salidas`).
@@ -44,7 +100,7 @@ Las cuentas nuevas creadas desde administración usan la cédula como usuario y 
 
 Si un enlace no está configurado con una URL HTTP o HTTPS, el portal lo mostrará como pendiente de configuración. Configure las direcciones del servidor interno en `.env` antes de distribuir el acceso.
 
-Los usuarios y registros de autenticación viven en `instance/portal_th.db`, separado de las bases de datos de los módulos existentes. Los soportes médicos están en `instance/soportes_permisos`; proteja y respalde ambos recursos como información personal sensible.
+Los usuarios y registros del portal viven en PostgreSQL, configurado mediante `PORTAL_DATABASE_URL`. Los adjuntos permanecen en `instance/soportes_permisos`, `instance/soportes_incapacidades` y `instance/documentos_solicitudes`; respalde tanto la base de datos como esos archivos, que contienen información personal sensible. La capacitación mantiene su base separada.
 
 El inicio de sesión protege el portal, pero los módulos enlazados mantienen su propio acceso. Este portal no crea inicio de sesión único ni impide que alguien abra directamente una URL de módulo; cada sistema debe proteger sus propias rutas si requiere acceso restringido.
 
@@ -58,7 +114,7 @@ El inicio de sesión protege el portal, pero los módulos enlazados mantienen su
 - Desde la administración, al crear una cuenta se solicitan nombre completo, cédula, área o proceso y tipo de cuenta: **Admin**, **Empleado**, **Nómina** o **Talento Humano (TH)**. Admin gestiona usuarios; TH revisa permisos; Nómina procesa los aprobados; Empleado solicita permisos. La contraseña inicial son los últimos cuatro dígitos de la cédula. Los campos y roles se agregan automáticamente a la base existente; se conservan los usuarios y solicitudes.
 - Las cuentas desactivadas pueden reactivarse desde la tabla de usuarios.
 
-El estado y la decisión de descuento se almacenan en `instance/portal_th.db`. Las reglas laborales para decidir descuentos deben validarse con la empresa; el portal conserva la determinación manual de Talento Humano y no calcula valores salariales.
+El estado y la decisión de descuento se almacenan en PostgreSQL. Las reglas laborales para decidir descuentos deben validarse con la empresa; el portal conserva la determinación manual de Talento Humano y no calcula valores salariales.
 
 ## Incapacidades
 

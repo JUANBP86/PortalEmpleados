@@ -54,39 +54,55 @@
 
 <section class="admin-link">
     <h2>Mis incapacidades</h2>
+    <p class="muted employee-requests-intro">Revisa el estado de cada registro y los mensajes de Talento Humano o Nómina.</p>
     {% if incapacity_requests %}
-    <div class="table-wrap">
-        <table>
-            <thead>
-                <tr>
-                    <th>Desde</th><th>Hasta</th><th>Días</th><th>Estado</th><th>Certificado</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for item in incapacity_requests %}
-                <tr>
-                    <td>{{ item["start_date"] | fecha }}</td>
-                    <td>{{ item["end_date"] | fecha }}</td>
-                    <td>{{ item["duration_days"] }}</td>
-                    <td>
-                        <span class="status-badge
-                            {% if item['status'] == 'pending' %}status-pending
-                            {% elif item['status'] == 'payroll_pending' %}status-payroll_pending
-                            {% elif item['status'] == 'rejected' %}status-rejected
-                            {% else %}status-completed{% endif %}">
-                            {% if item["status"] == "pending" %}En revisión de TH
-                            {% elif item["status"] == "payroll_pending" %}Enviado a Nómina
-                            {% elif item["status"] == "rejected" %}Rechazado
-                            {% else %}Procesado por Nómina{% endif %}
-                        </span>
-                    </td>
-                    <td>
-                        <a href="{{ url_for('incapacity_support', request_id=item['id']) }}">Descargar</a>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+    <div class="request-list permission-request-list employee-request-list">
+        {% for item in incapacity_requests %}
+        <article class="request-card permission-request-card employee-request-card
+            {% if item['status'] == 'pending' %}card-pending
+            {% elif item['status'] == 'payroll_pending' %}card-payroll
+            {% elif item['status'] == 'rejected' %}card-rejected
+            {% else %}card-completed{% endif %}">
+            <div class="permission-card-header">
+                <div class="permission-employee">
+                    <h2>Incapacidad · {{ item["start_date"] | fecha }}</h2>
+                    <p class="muted">Enviada el {{ item["created_at"] | fecha }}</p>
+                </div>
+                <span class="status-badge permission-status status-{{ item['status'] }}">
+                    {% if item["status"] == "pending" %}En revisión de Talento Humano
+                    {% elif item["status"] == "payroll_pending" %}Aprobada · En gestión de Nómina
+                    {% elif item["status"] == "rejected" %}No aprobada
+                    {% else %}Completada por Nómina{% endif %}
+                </span>
+            </div>
+            <div class="permission-facts">
+                <span><strong>Desde</strong>{{ item["start_date"] | fecha }}</span>
+                <span><strong>Hasta</strong>{{ item["end_date"] | fecha }}</span>
+                <span><strong>Duración</strong>{{ item["duration_days"] }} días</span>
+            </div>
+            {% if item["hr_note"] %}
+            <div class="permission-review-note employee-response-note">
+                <strong>Respuesta de Talento Humano</strong>
+                <p>{{ item["hr_note"] }}</p>
+            </div>
+            {% elif item["status"] == "rejected" %}
+            <div class="permission-review-note employee-response-note">
+                <strong>Respuesta de Talento Humano</strong>
+                <p>No se registró una observación adicional para esta decisión.</p>
+            </div>
+            {% endif %}
+            {% if item["payroll_note"] %}
+            <div class="permission-review-note employee-response-note payroll-response-note">
+                <strong>Actualización de Nómina</strong>
+                <p>{{ item["payroll_note"] }}</p>
+            </div>
+            {% endif %}
+            <div class="permission-support-row">
+                <a class="button button-secondary support-download"
+                   href="{{ url_for('incapacity_support', request_id=item['id']) }}">Descargar certificado</a>
+            </div>
+        </article>
+        {% endfor %}
     </div>
     {% else %}
     <div class="empty-state">

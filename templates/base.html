@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#17324d">
     <title>{% block title %}Portal de Talento Humano{% endblock %}</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/portal.css', v=9) }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/portal.css', v=16) }}">
 </head>
 <body class="{% block body_class %}{% endblock %}">
     <header class="topbar">
@@ -18,21 +18,30 @@
         </a>
         {% if current_user %}
         <a class="home-link" href="{{ url_for('home') }}" aria-label="Ir al inicio">Inicio</a>
-        <div class="account">
-            <span class="account-avatar" aria-hidden="true">{{ current_user["nombre"][0]|upper }}</span>
-            <span class="account-details">
-                <strong>{{ current_user["nombre"] }}</strong>
-                <span>{{ {"admin": "Administrador", "th": "Talento Humano", "employee": "Empleado", "payroll": "Nómina"}[current_user["role"]] }}</span>
-            </span>
-            <a class="account-password-link" href="{{ url_for('change_password') }}">
-                <span class="password-link-full">Cambiar contraseña</span>
-                <span class="password-link-short">Contraseña</span>
-            </a>
-            <form method="post" action="{{ url_for('logout') }}" class="logout-form">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <button class="link-button" type="submit">Cerrar sesión</button>
-            </form>
-        </div>
+        <details class="account-menu">
+            <summary class="account-trigger">
+                <span class="account-avatar" aria-hidden="true">{{ current_user["nombre"][0]|upper }}</span>
+                <span class="account-details">
+                    <strong>{{ current_user["nombre"] }}</strong>
+                    <span>{{ {"admin": "Administrador", "th": "Talento Humano", "employee": "Empleado", "payroll": "Nómina"}[current_user["role"]] }}</span>
+                </span>
+                <svg class="account-chevron" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </summary>
+            <div class="account-menu-panel">
+                <div class="account-menu-identity">
+                    <span class="account-avatar" aria-hidden="true">{{ current_user["nombre"][0]|upper }}</span>
+                    <span class="account-details">
+                        <strong>{{ current_user["nombre"] }}</strong>
+                        <span>{{ {"admin": "Administrador", "th": "Talento Humano", "employee": "Empleado", "payroll": "Nómina"}[current_user["role"]] }}</span>
+                    </span>
+                </div>
+                <a class="account-menu-action" href="{{ url_for('change_password') }}">Cambiar contraseña</a>
+                <form method="post" action="{{ url_for('logout') }}" class="account-menu-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <button class="account-menu-action" type="submit">Cerrar sesión</button>
+                </form>
+            </div>
+        </details>
         {% endif %}
     </header>
     <main class="page">

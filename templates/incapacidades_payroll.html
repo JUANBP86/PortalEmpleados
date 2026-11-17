@@ -14,7 +14,9 @@
 
 <section class="request-list permission-request-list" aria-label="Incapacidades pendientes de nómina">
     {% for item in incapacity_requests %}
-    <article class="request-card permission-request-card">
+    <article class="request-card permission-request-card
+        {% if item['status'] == 'payroll_pending' %}card-payroll
+        {% else %}card-completed{% endif %}">
 
         {# ── Header: nombre + estado ── #}
         <div class="permission-card-header">
@@ -35,15 +37,15 @@
         <div class="permission-facts" aria-label="Datos de la incapacidad">
             <span><strong>Desde</strong>{{ item["start_date"] | fecha }}</span>
             <span><strong>Hasta</strong>{{ item["end_date"] | fecha }}</span>
-            <span><strong>Días</strong>{{ item["duration_days"] }}</span>
+            <span><strong>Duración</strong>{{ item["duration_days"] }} días</span>
         </div>
 
         {# ── Certificado médico ── #}
-        <div class="permission-support-row">
+        <div class="permission-support-row payroll-support-row">
             <a class="button button-secondary support-download"
                href="{{ url_for('incapacity_support', request_id=item['id']) }}"
                target="_blank" rel="noopener noreferrer">
-                ↓ Ver certificado médico
+                Vista previa del certificado médico
             </a>
         </div>
 
@@ -54,10 +56,10 @@
                 Registrar procesamiento
                 <span class="review-hint">Marcar como procesada</span>
             </summary>
-            <div style="padding: 14px 20px 6px;">
+            <div class="payroll-processing-wrap">
                 <form method="post"
                       action="{{ url_for('process_payroll_incapacity', request_id=item['id']) }}"
-                      class="payroll-form">
+                      class="payroll-form payroll-processing-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <label for="payroll-note-{{ item['id'] }}">Observación de Nómina (opcional)
                         <input id="payroll-note-{{ item['id'] }}" name="note" maxlength="1000"
