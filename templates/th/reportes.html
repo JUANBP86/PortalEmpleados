@@ -12,9 +12,9 @@
 
 {# ── Panel de filtros ── #}
 <section class="admin-link report-filter-panel">
-    <div style="margin-bottom:14px;">
-        <p class="eyebrow" style="margin:0 0 2px;">BÚSQUEDA</p>
-        <h2 style="margin:0; font-size:16px;">Filtrar registros</h2>
+    <div class="report-filter-heading">
+        <p class="eyebrow queue-filter-eyebrow">BÚSQUEDA</p>
+        <h2 class="report-filter-title">Filtrar registros</h2>
     </div>
     <form method="get" action="{{ url_for('hr_reports') }}" class="report-filters">
         <label for="desde">Desde
@@ -54,15 +54,15 @@
 <section class="admin-link">
     <div class="report-section-header">
         <div>
-            <p class="eyebrow" style="margin:0 0 2px;">PERMISOS DE SALIDA</p>
-            <h2 style="margin:0; font-size:17px;">
+            <p class="eyebrow report-section-kicker">PERMISOS DE SALIDA</p>
+            <h2 class="report-section-title">
                 Permisos
                 <span class="report-count">({{ permission_requests|length }})</span>
             </h2>
         </div>
     </div>
     {% if permission_requests %}
-    <div class="table-wrap report-table-wrap" style="margin-top:16px;"
+    <div class="table-wrap report-table-wrap report-data-wrap"
          role="region" aria-label="Tabla de permisos; desplázate horizontalmente para ver todas las columnas"
          tabindex="0">
         <table class="report-table report-permissions-table">
@@ -87,9 +87,9 @@
                     <td>{{ item["employee_name"] }}</td>
                     <td>{{ item["employee_cedula"] }}</td>
                     <td>{{ item["employee_area"] or "—" }}</td>
-                    <td style="white-space:nowrap;">{{ item["start_date"] | fecha }}</td>
-                    <td style="white-space:nowrap;">{{ item["start_time"] }}–{{ item["end_time"] }}</td>
-                    <td style="white-space:nowrap;">{{ "%.2f"|format(item["duration_hours"]) }} h</td>
+                    <td class="report-nowrap">{{ item["start_date"] | fecha }}</td>
+                    <td class="report-nowrap">{{ item["start_time"] }}–{{ item["end_time"] }}</td>
+                    <td class="report-nowrap">{{ "%.2f"|format(item["duration_hours"]) }} h</td>
                     <td>{{ item["reason_type"] }}</td>
                     <td>
                         <span class="status-badge
@@ -113,7 +113,7 @@
         </table>
     </div>
     {% else %}
-    <div class="empty-state" style="margin-top:12px;">
+    <div class="empty-state report-empty-state">
         <span class="empty-state-icon" aria-hidden="true">
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none"
                  stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
@@ -134,15 +134,15 @@
 <section class="admin-link">
     <div class="report-section-header">
         <div>
-            <p class="eyebrow" style="margin:0 0 2px;">INCAPACIDADES MÉDICAS</p>
-            <h2 style="margin:0; font-size:17px;">
+            <p class="eyebrow report-section-kicker">INCAPACIDADES MÉDICAS</p>
+            <h2 class="report-section-title">
                 Incapacidades
                 <span class="report-count">({{ incapacity_requests|length }})</span>
             </h2>
         </div>
     </div>
     {% if incapacity_requests %}
-    <div class="table-wrap report-table-wrap" style="margin-top:16px;"
+    <div class="table-wrap report-table-wrap report-data-wrap"
          role="region" aria-label="Tabla de incapacidades; desplázate horizontalmente para ver todas las columnas"
          tabindex="0">
         <table class="report-table report-incapacities-table">
@@ -165,8 +165,8 @@
                     <td>{{ item["employee_name"] }}</td>
                     <td>{{ item["employee_cedula"] }}</td>
                     <td>{{ item["employee_area"] or "—" }}</td>
-                    <td style="white-space:nowrap;">{{ item["start_date"] | fecha }}</td>
-                    <td style="white-space:nowrap;">{{ item["end_date"] | fecha }}</td>
+                    <td class="report-nowrap">{{ item["start_date"] | fecha }}</td>
+                    <td class="report-nowrap">{{ item["end_date"] | fecha }}</td>
                     <td>{{ item["duration_days"] }}</td>
                     <td>
                         <span class="status-badge
@@ -185,7 +185,7 @@
         </table>
     </div>
     {% else %}
-    <div class="empty-state" style="margin-top:12px;">
+    <div class="empty-state report-empty-state">
         <span class="empty-state-icon" aria-hidden="true">
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none"
                  stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">

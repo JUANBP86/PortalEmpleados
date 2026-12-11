@@ -1,1 +1,11 @@
-from . import admin, auth, dashboard, employee, errors, hr, payroll, reports
+from . import (
+    admin,
+    auth,
+    dashboard,
+    employee,
+    errors,
+    hr,
+    payroll,
+    reports,
+    workers,
+)

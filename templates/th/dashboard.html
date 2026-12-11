@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Panel Talento Humano | GOTUPLAS{% endblock %}
+{% block content %}
+<div class="th-erp-content">
+    <div class="th-breadcrumb" aria-label="Ruta de navegación">
+        <a href="{{ url_for('home') }}">Inicio</a>
+        <span aria-hidden="true">/</span>
+        <span>Talento Humano</span>
+        <span aria-hidden="true">/</span>
+        <strong>Panel</strong>
+    </div>
+    <header class="th-dashboard-heading">
+        <div>
+            <p class="eyebrow">MÓDULO DE TALENTO HUMANO</p>
+            <h1>Hola, {{ current_user["nombre"] | nombre_saludo }}</h1>
+            <p>Resumen operativo y accesos de gestión del personal.</p>
+        </div>
+        <span class="th-dashboard-date">{{ today | fecha }}</span>
+    </header>
+
+    <section class="th-kpi-grid" aria-label="Indicadores de Talento Humano">
+        {% for kpi in th_kpis %}
+        <article class="th-kpi-card">
+            <span class="th-kpi-label">{{ kpi.label }}</span>
+            <strong class="th-kpi-value">{{ kpi.value }}</strong>
+            <span class="th-kpi-context">Actualizado al momento</span>
+        </article>
+        {% endfor %}
+    </section>
+
+    <section class="th-actions-section" aria-labelledby="th-actions-title">
+        <div class="th-section-heading">
+            <div>
+                <p class="eyebrow">GESTIÓN DIARIA</p>
+                <h2 id="th-actions-title">Acciones principales</h2>
+            </div>
+            <span>{{ modules|length }} áreas de trabajo</span>
+        </div>
+        <div class="th-action-grid{% if modules|length != 5 %} th-action-grid-even{% endif %}">
+            {% for module in modules %}
+            <article class="th-action-card">
+                <div class="th-action-card-heading">
+                    <span class="th-action-icon" aria-hidden="true">
+                        {% if loop.index == 1 %}▤
+                        {% elif loop.index == 2 %}＋
+                        {% elif loop.index == 3 %}▧
+                        {% elif loop.index == 4 %}▥
+                        {% else %}♙{% endif %}
+                    </span>
+                    {% if module.pending is defined and module.pending > 0 %}
+                    <span class="th-action-badge th-action-badge-pending">
+                        {{ module.pending }} pendiente{{ "s" if module.pending != 1 else "" }}
+                    </span>
+                    {% else %}
+                    <span class="th-action-badge">Disponible</span>
+                    {% endif %}
+                </div>
+                <h3>{{ module.name }}</h3>
+                <p>{{ module.description }}</p>
+                <a class="th-action-link" href="{{ module.url }}">
+                    <span>{{ module.action }}</span>
+                    <span aria-hidden="true">→</span>
+                </a>
+            </article>
+            {% endfor %}
+        </div>
+    </section>
+
+    <section class="th-activity-section" aria-labelledby="th-activity-title">
+        <div class="th-section-heading">
+            <div>
+                <p class="eyebrow">SEGUIMIENTO</p>
+                <h2 id="th-activity-title">Actividad reciente</h2>
+            </div>
+            <span>Últimos movimientos</span>
+        </div>
+        {% if recent_activity %}
+        <div class="th-activity-table-wrap">
+            <table class="th-activity-table">
+                <thead>
+                    <tr>
+                        <th>Movimiento</th>
+                        <th>Trabajador</th>
+                        <th>Fecha y hora</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in recent_activity %}
+                    <tr>
+                        <td><span class="th-activity-dot" aria-hidden="true"></span>{{ item["activity"] }}</td>
+                        <td>{{ item["employee_name"] }}</td>
+                        <td>{{ item["activity_at"] | fecha }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="th-activity-empty">Aún no hay movimientos recientes para mostrar.</p>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

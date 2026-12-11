@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Inicio | Portal{% endblock %}
 {% block content %}
-<section class="welcome">
-    <div>
+<section class="welcome hero-watermark-container">
+    <div class="hero-watermark-content">
         <p class="eyebrow">
             {{ role_title }} ·
             {{ "PORTAL DE EMPLEADOS" if current_user["role"] == "employee" else "PORTAL DE TALENTO HUMANO" }}
@@ -11,6 +11,9 @@
         <p>Estas son las vistas disponibles para ti. Elige una para continuar.</p>
     </div>
     <span class="welcome-badge"><span class="welcome-badge-dot" aria-hidden="true"></span>{{ role_title }}</span>
+    <div class="hero-logo-watermark" aria-hidden="true">
+        <img src="{{ url_for('static', filename='images/gotuplas-logo.png') }}" alt="">
+    </div>
 </section>
 <section aria-labelledby="tasks-heading">
     <div class="section-heading">

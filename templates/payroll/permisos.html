@@ -10,7 +10,7 @@
     <a class="button button-secondary" href="{{ url_for('home') }}">← Volver al inicio</a>
 </div>
 
-{% include "_queue_filters.html" %}
+{% include "shared/_queue_filters.html" %}
 
 <section class="request-list permission-request-list" aria-label="Permisos pendientes de nómina">
     {% for item in permission_requests %}
@@ -63,38 +63,20 @@
             <strong>Decisión Talento Humano</strong>
             {{ item["reviewer_name"] or "—" }}{% if item["hr_note"] %}: {{ item["hr_note"] }}{% endif %}
         </p>
-
-        {# ── Formulario de procesamiento (solo pendientes) ── #}
-        {% if item["status"] == "payroll_pending" %}
-        <details class="permission-review">
-            <summary>
-                Registrar procesamiento
-                <span class="review-hint">Marcar como procesado</span>
-            </summary>
-            <div class="payroll-processing-wrap">
-                <form method="post"
-                      action="{{ url_for('process_payroll_permission', request_id=item['id']) }}"
-                      class="payroll-form payroll-processing-form">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                    <label for="payroll-note-{{ item['id'] }}">Observación de Nómina (opcional)
-                        <input id="payroll-note-{{ item['id'] }}" name="note" maxlength="1000"
-                               placeholder="Ej.: Descuento aplicado en quincena">
-                    </label>
-                    <button class="button button-primary" type="submit">✓ Marcar como procesado</button>
-                </form>
-            </div>
-        </details>
-        {% else %}
+        {% if item["hr_signature_name"] %}
         <p class="permission-processed-by">
-            Procesó Nómina: <strong>{{ item["processor_name"] or "—" }}</strong>
-            {% if item["payroll_note"] %}&nbsp;·&nbsp; {{ item["payroll_note"] }}{% endif %}
+            Firmado por: <strong>{{ item["hr_signature_name"] }}</strong>
         </p>
         {% endif %}
+
+        <p class="permission-processed-by">
+            Consulta exclusiva: nómina puede consultar el soporte, pero no aprueba ni registra el permiso.
+        </p>
 
     </article>
     {% else %}
     <div class="admin-link">
-        <p class="muted" style="margin:0;">No hay permisos pendientes de procesamiento.</p>
+        <p class="muted empty-state-message">No hay permisos aprobados para consulta.</p>
     </div>
     {% endfor %}
 </section>

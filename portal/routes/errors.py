@@ -44,7 +44,7 @@ def request_too_large(_error: RequestEntityTooLarge):
 @app.errorhandler(403)
 def forbidden(_error):
     return render_template(
-        "error.html",
+        "shared/error.html",
         error_code=403,
         error_title="Acceso no autorizado",
         error_desc="No tienes permiso para ver esta página.",
@@ -55,7 +55,7 @@ def forbidden(_error):
 @app.errorhandler(404)
 def not_found(_error):
     return render_template(
-        "error.html",
+        "shared/error.html",
         error_code=404,
         error_title="Página no encontrada",
         error_desc="La dirección que ingresaste no existe o el recurso fue eliminado.",
@@ -66,7 +66,7 @@ def not_found(_error):
 @app.errorhandler(400)
 def bad_request(error):
     return render_template(
-        "error.html",
+        "shared/error.html",
         error_code=400,
         error_title="Solicitud no válida",
         error_desc=getattr(error, "description", "La solicitud no pudo procesarse. Vuelve a intentarlo."),
@@ -77,7 +77,7 @@ def bad_request(error):
 @app.errorhandler(500)
 def internal_error(_error):
     return render_template(
-        "error.html",
+        "shared/error.html",
         error_code=500,
         error_title="Error del servidor",
         error_desc="Ocurrió un problema interno. El equipo técnico ha sido notificado.",

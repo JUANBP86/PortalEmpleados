@@ -212,7 +212,7 @@ def hr_reports():
         return response
 
     return render_template(
-        "reportes.html",
+        "th/reportes.html",
         permission_requests=permission_rows,
         incapacity_requests=incapacity_rows,
         date_from=date_from,

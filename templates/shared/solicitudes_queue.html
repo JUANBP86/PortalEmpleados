@@ -10,7 +10,7 @@
     <a class="button button-secondary" href="{{ url_for('home') }}">← Volver al inicio</a>
 </div>
 
-{% include "_queue_filters.html" %}
+{% include "shared/_queue_filters.html" %}
 
 <section class="request-list permission-request-list" aria-label="Cola de solicitudes laborales">
     {% for item in service_requests %}
@@ -74,12 +74,12 @@
         </details>
         {% else %}
         {# ── Solicitud ya procesada ── #}
-        <div class="permission-support-row" style="display:flex; align-items:center; gap:16px; flex-wrap:wrap;">
+        <div class="permission-support-row service-processed-row">
             <a class="button button-secondary support-download"
                href="{{ url_for('employee_service_request_document', request_id=item['id']) }}">
                 ↓ Ver documento entregado
             </a>
-            <span style="font-size:12px; color:var(--muted);">
+            <span class="service-processed-meta">
                 Atendió: <strong>{{ item["processor_name"] or "—" }}</strong>
                 &nbsp;·&nbsp; {{ item["processed_at"] | fecha }}
             </span>

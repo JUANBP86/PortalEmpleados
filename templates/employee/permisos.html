@@ -14,7 +14,7 @@
     <h2>Datos del permiso</h2>
     <div class="request-identity">
         <span><strong>Se autoriza a:</strong> {{ current_user["nombre"] }}</span>
-        <span><strong>C.C.:</strong> {{ current_user["cedula"] }}</span>
+        <span><strong>C.C :</strong> {{ current_user["cedula"] }}</span>
         {% if current_user["area"] %}
         <span><strong>Área / proceso:</strong> {{ current_user["area"] }}</span>
         {% endif %}
@@ -77,10 +77,12 @@
                     <p class="muted">Enviado el {{ item["created_at"] | fecha }}</p>
                 </div>
                 <span class="status-badge permission-status status-{{ item['status'] }}">
-                    {% if item["status"] == "pending" %}En revisión de Talento Humano
-                    {% elif item["status"] == "payroll_pending" %}Aprobado · En gestión de Nómina
+                    {% if item["status"] == "pending" and item["review_stage"] == "manager" %}En revisión del jefe del área
+                    {% elif item["status"] == "pending" and item["review_stage"] == "th_final" %}Pendiente de aprobación final de Talento Humano
+                    {% elif item["status"] == "pending" %}En revisión de Talento Humano
+                    {% elif item["status"] == "payroll_pending" %}Aprobado · Disponible para Nómina
                     {% elif item["status"] == "rejected" %}No aprobado
-                    {% else %}Completado por Nómina{% endif %}
+                    {% else %}Aprobado por Talento Humano{% endif %}
                 </span>
             </div>
             <div class="permission-facts">
@@ -91,16 +93,43 @@
                 {% endif %}
             </div>
             <p class="permission-reason"><strong>Detalle</strong>{{ item["reason_detail"] }}</p>
+            {% if item["th_preapproved_at"] %}
+            <div class="permission-review-note employee-response-note">
+                <strong>Preaprobado por Talento Humano</strong>
+                <p>Enviado a {{ item["assigned_manager_name"] or "jefatura del área" }} para revisión.</p>
+                {% if item["th_preapproval_note"] %}<p>{{ item["th_preapproval_note"] }}</p>{% endif %}
+            </div>
+            {% endif %}
+            {% if item["manager_reviewed_at"] %}
+            <div class="permission-review-note employee-response-note">
+                <strong>Decisión del jefe del área</strong>
+                <p>
+                    {{ "Aprobó" if item["manager_decision"] == "approve" else "No aprobó" }}
+                    · {{ item["manager_reviewer_name"] or item["assigned_manager_name"] or "Jefe del área" }}.
+                    {% if item["manager_decision"] == "approve" %}
+                    Enviada a TH para decisión final.
+                    {% else %}
+                    La solicitud fue rechazada por el jefe del área.
+                    {% endif %}
+                </p>
+                {% if item["manager_note"] %}<p>{{ item["manager_note"] }}</p>{% endif %}
+            </div>
+            {% endif %}
             {% if item["hr_note"] %}
             <div class="permission-review-note employee-response-note">
                 <strong>Respuesta de Talento Humano</strong>
                 <p>{{ item["hr_note"] }}</p>
             </div>
-            {% elif item["status"] == "rejected" %}
+            {% elif item["status"] == "rejected" and not item["manager_reviewed_at"] %}
             <div class="permission-review-note employee-response-note">
                 <strong>Respuesta de Talento Humano</strong>
                 <p>No se registró una observación adicional para esta decisión.</p>
             </div>
+            {% endif %}
+            {% if item["hr_signature_name"] %}
+            <p class="permission-processed-by">
+                Firmado por Talento Humano: <strong>{{ item["hr_signature_name"] }}</strong>
+            </p>
             {% endif %}
             {% if item["payroll_note"] %}
             <div class="permission-review-note employee-response-note payroll-response-note">

@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Permisos de mi área | Portal{% endblock %}
+{% block content %}
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">JEFE DE ÁREA</p>
+        <h1>Permisos para revisar</h1>
+        <p class="muted">Después de su decisión, la solicitud regresará a Talento Humano para aprobación final.</p>
+    </div>
+    <a class="button button-secondary" href="{{ url_for('home') }}">← Volver al inicio</a>
+</div>
+
+<section class="request-list permission-request-list" aria-label="Permisos asignados al jefe">
+    {% for item in permission_requests %}
+    <article class="request-card permission-request-card card-pending">
+        <div class="permission-card-header">
+            <div class="permission-employee">
+                <h2>{{ item["employee_name"] }}</h2>
+                <p class="muted">
+                    C.C. {{ item["employee_cedula"] }}
+                    {% if item["employee_area"] %}&nbsp;·&nbsp;{{ item["employee_area"] }}{% endif %}
+                </p>
+            </div>
+            <span class="status-badge permission-status status-pending">Pendiente de su decisión</span>
+        </div>
+        <div class="permission-facts" aria-label="Resumen del permiso">
+            <span><strong>Fecha</strong>{{ item["requested_date"] | fecha }}</span>
+            <span><strong>Horario</strong>{{ item["start_time"] }}–{{ item["end_time"] }}</span>
+            <span><strong>Duración</strong>{{ "%.2f"|format(item["duration_hours"]) }} h</span>
+            <span><strong>Tipo</strong>{{ item["reason_type"] }}</span>
+        </div>
+        <p class="permission-reason"><strong>Motivo</strong>{{ item["reason_detail"] }}</p>
+        {% if item["th_preapproval_note"] %}
+        <div class="permission-review-note">
+            <strong>Observación de preaprobación de TH</strong>
+            <p>{{ item["th_preapproval_note"] }}</p>
+        </div>
+        {% endif %}
+        <details class="permission-review">
+            <summary>
+                Revisar permiso
+                <span class="review-hint">Aprobar o rechazar</span>
+            </summary>
+            <div class="decision-grid permission-review">
+                <form method="post"
+                      action="{{ url_for('area_manager_review_permission', request_id=item['id']) }}"
+                      class="decision-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <label for="approve-note-{{ item['id'] }}">Observación (opcional)
+                        <input id="approve-note-{{ item['id'] }}" name="note" maxlength="1000">
+                    </label>
+                    <button class="button button-primary" name="decision" value="approve" type="submit">
+                        Aprobar y devolver a TH
+                    </button>
+                </form>
+                <form method="post"
+                      action="{{ url_for('area_manager_review_permission', request_id=item['id']) }}"
+                      class="decision-form">
+                    <label for="reject-note-{{ item['id'] }}">Observación para TH (opcional)
+                        <input id="reject-note-{{ item['id'] }}" name="note" maxlength="1000">
+                    </label>
+                    <button class="button button-danger" name="decision" value="reject" type="submit">
+                        Rechazar permiso
+                    </button>
+                </form>
+            </div>
+        </details>
+    </article>
+    {% else %}
+    <div class="admin-link">
+        <p class="muted empty-state-message">No tiene permisos pendientes de revisión.</p>
+    </div>
+    {% endfor %}
+</section>
+{% endblock %}

@@ -1,7 +1,7 @@
 from flask import abort, flash, g, make_response, redirect, render_template, request, url_for
 import csv
 import io
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from portal.application import (
     app,
@@ -13,6 +13,21 @@ from portal.application import (
     role_required,
 )
 from portal_db import connection_scope, fetch_employee_service_requests, fetch_incapacity_requests
+
+
+def _hours_to_biometric_value(duration_hours) -> str:
+    total_minutes = round(float(duration_hours or 0) * 60)
+    hours, minutes = divmod(total_minutes, 60)
+    return f"{hours:02d}:{minutes:02d}"
+
+
+def _biometric_review_date(reviewed_at: str | None, fallback_date: str) -> str:
+    if reviewed_at:
+        try:
+            return datetime.fromisoformat(reviewed_at).date().isoformat()
+        except ValueError:
+            return fallback_date
+    return fallback_date
 
 
 @app.get("/nomina/desprendibles")
@@ -32,7 +47,7 @@ def payroll_employee_service_requests():
         ("payslip",) + parameters,
     )
     return render_template(
-        "solicitudes_queue.html",
+        "shared/solicitudes_queue.html",
         service_requests=service_requests,
         queue_filters=filters,
         queue_statuses=queue_status_options(statuses),
@@ -62,11 +77,12 @@ def payroll_permissions():
         parameters,
     )
     return render_template(
-        "permisos_payroll.html",
+        "payroll/permisos.html",
         permission_requests=permission_requests,
         queue_filters=filters,
         queue_statuses=queue_status_options(statuses),
         filtered_count=len(permission_requests),
+        read_only=True,
     )
 
 
@@ -74,32 +90,7 @@ def payroll_permissions():
 @login_required
 @role_required("payroll")
 def process_payroll_permission(request_id: int):
-    note = request.form.get("note", "").strip()
-    if len(note) > 1000:
-        flash("La observación no puede superar 1000 caracteres.", "error")
-        return redirect(url_for("payroll_permissions"))
-
-    with connection_scope() as connection:
-        cursor = connection.execute(
-            """
-            UPDATE permission_requests
-            SET status = 'completed', payroll_processor_id = ?,
-                payroll_processed_at = ?, payroll_note = ?
-            WHERE id = ? AND status = 'payroll_pending'
-            """,
-            (
-                g.user["id"],
-                datetime.now().astimezone().isoformat(timespec="seconds"),
-                note or None,
-                request_id,
-            ),
-        )
-        if cursor.rowcount != 1:
-            flash("La solicitud ya fue procesada o no existe.", "error")
-            return redirect(url_for("payroll_permissions"))
-
-    flash("El permiso quedó registrado como procesado por Nómina.", "success")
-    return redirect(url_for("payroll_permissions"))
+    abort(404)
 
 
 @app.get("/nomina/incapacidades")
@@ -121,7 +112,7 @@ def payroll_incapacities():
         include_sensitive=False,
     )
     return render_template(
-        "incapacidades_payroll.html",
+        "payroll/incapacidades.html",
         incapacity_requests=incapacity_requests,
         queue_filters=filters,
         queue_statuses=queue_status_options(statuses),
@@ -166,19 +157,21 @@ def process_payroll_incapacity(request_id: int):
 @role_required("payroll", "admin", "th")
 def payroll_summary():
     today = date.today()
-    # Leer mes/año de query string, default = mes actual
+    current_iso_year, current_iso_week, _ = today.isocalendar()
+    week_value = request.args.get(
+        "semana", f"{current_iso_year}-W{current_iso_week:02d}"
+    )
     try:
-        year  = int(request.args.get("anio",  today.year))
-        month = int(request.args.get("mes",   today.month))
-        if not (2000 <= year <= 2099 and 1 <= month <= 12):
+        iso_year_text, iso_week_text = week_value.split("-W", 1)
+        year = int(iso_year_text)
+        week_number = int(iso_week_text)
+        if not 2000 <= year <= 2099:
             raise ValueError
+        first_day = date.fromisocalendar(year, week_number, 1)
     except ValueError:
-        abort(400, description="Mes o año no válidos.")
+        abort(400, description="La semana seleccionada no es válida.")
 
-    # Primer y último día del período
-    first_day = date(year, month, 1)
-    import calendar as _cal
-    last_day  = date(year, month, _cal.monthrange(year, month)[1])
+    last_day = first_day + timedelta(days=6)
 
     with connection_scope() as connection:
         # Permisos aprobados (payroll_pending o completed) en el período
@@ -202,6 +195,25 @@ def payroll_summary():
               AND pr.requested_date BETWEEN ? AND ?
             GROUP BY u.id
             ORDER BY lower(u.nombre)
+            """,
+            (first_day.isoformat(), last_day.isoformat()),
+        ).fetchall()
+
+        motivos_permisos = connection.execute(
+            """
+            SELECT
+                u.cedula,
+                pr.requested_date,
+                pr.reason_type,
+                pr.reason_detail,
+                pr.start_time,
+                pr.end_time,
+                pr.duration_hours
+            FROM permission_requests pr
+            JOIN users u ON u.id = pr.employee_id
+            WHERE pr.status IN ('payroll_pending', 'completed')
+              AND pr.requested_date BETWEEN ? AND ?
+            ORDER BY u.nombre, pr.requested_date, pr.id
             """,
             (first_day.isoformat(), last_day.isoformat()),
         ).fetchall()
@@ -244,6 +256,15 @@ def payroll_summary():
     # Combinar en un dict por cédula
     summary: dict[str, dict] = {}
 
+    motivos_por_cedula: dict[str, list[str]] = {}
+    for row in motivos_permisos:
+        motivo = (
+            f"{row['reason_type']}: {row['reason_detail']} "
+            f"({row['requested_date']}, {row['start_time']}–{row['end_time']}, "
+            f"{row['duration_hours']} h)"
+        )
+        motivos_por_cedula.setdefault(row["cedula"], []).append(motivo)
+
     for row in permisos:
         summary[row["cedula"]] = {
             "cedula":               row["cedula"],
@@ -255,6 +276,7 @@ def payroll_summary():
             "horas_no_descontables":row["horas_no_descontables"] or 0,
             "num_incapacidades":    0,
             "dias_incapacidad":     0,
+            "motivos_permisos":     "; ".join(motivos_por_cedula.get(row["cedula"], [])),
         }
 
     for cedula, row in incapacity_totals.items():
@@ -269,98 +291,129 @@ def payroll_summary():
                 "horas_no_descontables":0,
                 "num_incapacidades":    0,
                 "dias_incapacidad":     0,
+                "motivos_permisos":     "",
             }
         summary[cedula]["num_incapacidades"] = row["num_incapacidades"]
         summary[cedula]["dias_incapacidad"] = row["dias_en_periodo"]
 
     employees = sorted(summary.values(), key=lambda r: r["nombre"].lower())
 
-    # ── Exportación CSV para guía Siigo ──────────────────────────────────────
+    # ── Exportación CSV para el aplicativo de novedades biométricas ─────────
     if request.args.get("formato") == "csv":
-        _MONTH_NAMES_FULL = (
-            "", "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
-            "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
-        )
-        periodo = f"{_MONTH_NAMES_FULL[month]} {year}"
-
         output = io.StringIO(newline="")
         writer = csv.writer(output)
-
-        # Encabezado informativo
-        writer.writerow(["RESUMEN DE NOVEDADES DE NÓMINA"])
-        writer.writerow([f"Período: {periodo}"])
-        writer.writerow(["Generado por: Portal de Talento Humano - GOTUPLAS"])
-        writer.writerow([])
-
-        # Encabezados de columnas (orientados a Siigo: NIT = cédula)
         writer.writerow([
-            "NIT (Cédula)",
-            "Nombre empleado",
-            "Área / Proceso",
-            "N° permisos",
-            "Total horas permiso",
-            "Horas descontables",
-            "Horas NO descontables",
-            "N° incapacidades",
-            "Días incapacidad en período",
-            "Observaciones",
+            "SECUENCIA",
+            "CODNOM",
+            "EMPLEADO",
+            "EMPRESA",
+            "CENTROCOSTO",
+            "GRUPONOV",
+            "NOVEDAD",
+            "INICIO",
+            "FIN",
+            "VALOR",
+            "FECHA",
+            "ESTADO",
         ])
 
-        for emp in employees:
-            obs_parts = []
-            if emp["horas_descontables"] > 0:
-                obs_parts.append(
-                    f"{emp['horas_descontables']}h descuento"
-                )
-            if emp["dias_incapacidad"] > 0:
-                obs_parts.append(
-                    f"{emp['dias_incapacidad']} días incap."
-                )
+        with connection_scope() as connection:
+            permission_novelty_rows = connection.execute(
+                """
+                SELECT u.nombre AS empleado, u.cedula AS codnom,
+                       u.area AS area, pr.requested_date,
+                       pr.start_time, pr.end_time, pr.duration_hours,
+                       pr.payroll_discount, pr.hr_reviewed_at
+                FROM permission_requests pr
+                JOIN users u ON u.id = pr.employee_id
+                WHERE pr.status IN ('payroll_pending', 'completed')
+                  AND pr.requested_date BETWEEN ? AND ?
+                ORDER BY pr.requested_date, u.nombre, pr.id
+                """,
+                (first_day.isoformat(), last_day.isoformat()),
+            ).fetchall()
+
+            incapacity_novelty_rows = connection.execute(
+                """
+                SELECT u.nombre AS empleado, u.cedula AS codnom,
+                       u.area AS area, ir.start_date, ir.end_date,
+                       ir.duration_days, ir.hr_reviewed_at
+                FROM incapacity_requests ir
+                JOIN users u ON u.id = ir.employee_id
+                WHERE ir.status IN ('payroll_pending', 'completed')
+                  AND ir.start_date <= ?
+                  AND ir.end_date >= ?
+                ORDER BY ir.start_date, u.nombre, ir.id
+                """,
+                (last_day.isoformat(), first_day.isoformat()),
+            ).fetchall()
+
+        novelty_rows = []
+        for row in permission_novelty_rows:
+            novelty_rows.append({
+                "empleado": row["empleado"],
+                "codnom": row["codnom"],
+                "centrocosto": row["area"] or "",
+                "novedad": (
+                    "PERMISO REMUNERADO"
+                    if row["payroll_discount"] == 1
+                    else "PERMISO NO REMUNERADO"
+                ),
+                "inicio": row["requested_date"],
+                "fin": row["requested_date"],
+                "valor": _hours_to_biometric_value(row["duration_hours"]),
+                "fecha": _biometric_review_date(row["hr_reviewed_at"], row["requested_date"]),
+            })
+
+        for row in incapacity_novelty_rows:
+            start = max(date.fromisoformat(row["start_date"]), first_day)
+            end = min(date.fromisoformat(row["end_date"]), last_day)
+            days = (end - start).days + 1
+            novelty_rows.append({
+                "empleado": row["empleado"],
+                "codnom": row["codnom"],
+                "centrocosto": row["area"] or "",
+                "novedad": "LICENCIA DE",
+                "inicio": start.isoformat(),
+                "fin": end.isoformat(),
+                "valor": f"{days:02d}:00",
+                "fecha": _biometric_review_date(row["hr_reviewed_at"], start.isoformat()),
+            })
+
+        novelty_rows.sort(
+            key=lambda row: (row["inicio"], row["codnom"], row["novedad"])
+        )
+
+        for sequence, row in enumerate(novelty_rows, start=1):
             writer.writerow([
-                emp["cedula"],
-                emp["nombre"],
-                emp["area"],
-                emp["num_permisos"],
-                emp["total_horas"],
-                emp["horas_descontables"],
-                emp["horas_no_descontables"],
-                emp["num_incapacidades"],
-                emp["dias_incapacidad"],
-                ", ".join(obs_parts) or "Sin novedades descontables",
+                sequence,
+                row["codnom"],
+                row["empleado"],
+                "ABC GOTUPLAS S.A.S",
+                row["centrocosto"],
+                "NOVEDAD GENERAL",
+                row["novedad"],
+                row["inicio"],
+                row["fin"],
+                row["valor"],
+                row["fecha"],
+                "Aprobada",
             ])
-
-        # Fila de totales
-        writer.writerow([])
-        writer.writerow([
-            "TOTALES", "", "",
-            sum(e["num_permisos"]       for e in employees),
-            sum(e["total_horas"]        for e in employees),
-            sum(e["horas_descontables"] for e in employees),
-            sum(e["horas_no_descontables"] for e in employees),
-            sum(e["num_incapacidades"]  for e in employees),
-            sum(e["dias_incapacidad"]   for e in employees),
-            "",
-        ])
 
         response = make_response("\ufeff" + output.getvalue())
         response.headers["Content-Type"] = "text/csv; charset=utf-8"
         response.headers["Content-Disposition"] = (
-            f'attachment; filename="novedades-nomina-{year}-{month:02d}.csv"'
+            f'attachment; filename="consolidado-novedades-{year}-S{week_number:02d}.csv"'
         )
         response.headers["Cache-Control"] = "private, no-store"
         return response
 
-    _MONTH_NAMES_FULL = (
-        "", "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
-        "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
-    )
-
     return render_template(
-        "nomina_resumen.html",
+        "payroll/resumen.html",
         employees=employees,
         year=year,
-        month=month,
-        month_name=_MONTH_NAMES_FULL[month],
+        week_number=week_number,
+        week_value=week_value,
         first_day=first_day,
         last_day=last_day,
         today=today,

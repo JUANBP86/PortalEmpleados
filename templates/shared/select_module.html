@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Seleccionar módulo | GOTUPLAS{% endblock %}
+{% block extra_stylesheets %}
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+      rel="stylesheet"
+      integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH"
+      crossorigin="anonymous">
+{% endblock %}
+{% block content %}
+<div class="module-picker-page container mx-auto">
+    <section aria-labelledby="module-picker-title">
+        <header class="module-picker-header">
+            <p class="eyebrow module-picker-eyebrow">PORTAL GOTUPLAS</p>
+            <h1 id="module-picker-title">¿A qué módulo deseas entrar?</h1>
+            <p class="muted">Tu cuenta tiene acceso a más de un módulo. Elige uno para continuar.</p>
+        </header>
+
+        <form method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="row g-4 module-picker-options">
+                {% for module in module_options %}
+                <div class="col-12 col-md-6">
+                    <button class="module-picker-option card h-100 bg-white shadow-sm rounded-3 w-100 text-start"
+                            name="module" value="{{ module.code }}" type="submit">
+                    <span class="module-picker-option-icon module-picker-option-icon-{{ module.code }}" aria-hidden="true">
+                        {% if module.code == "employee" %}
+                        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                        {% elif module.code == "th" %}
+                        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                        {% elif module.code == "payroll" %}
+                        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/><line x1="6" y1="15" x2="10" y2="15"/><line x1="14" y1="15" x2="18" y2="15"/></svg>
+                        {% elif module.code == "admin" %}
+                        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M4.93 4.93a10 10 0 0 0 0 14.14"/></svg>
+                        {% else %}
+                        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+                        {% endif %}
+                    </span>
+                    <span class="module-picker-option-content">
+                        <span class="module-picker-option-heading">
+                            <span class="module-picker-option-label">{{ module.name }}</span>
+                            <span class="module-picker-option-arrow" aria-hidden="true">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                            </span>
+                        </span>
+                        <span class="module-picker-option-description">{{ module.description }}</span>
+                    </span>
+                    </button>
+                </div>
+                {% endfor %}
+            </div>
+        </form>
+
+        <div class="module-picker-footer">
+            <form method="post" action="{{ url_for('logout') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button class="link-button" type="submit">Cerrar sesión</button>
+            </form>
+        </div>
+    </section>
+</div>
+{% endblock %}

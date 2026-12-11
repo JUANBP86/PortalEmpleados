@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Bienestar | Talento Humano | GOTUPLAS{% endblock %}
+{% block content %}
+<div class="th-erp-content">
+    <div class="th-breadcrumb" aria-label="Ruta de navegación">
+        <a href="{{ url_for('home') }}">Inicio</a>
+        <span aria-hidden="true">/</span>
+        <span>Talento Humano</span>
+        <span aria-hidden="true">/</span>
+        <strong>Bienestar</strong>
+    </div>
+    <header class="th-dashboard-heading">
+        <div>
+            <p class="eyebrow">MÓDULO DE TALENTO HUMANO</p>
+            <h1>Bienestar organizacional</h1>
+            <p>Un espacio para las iniciativas y actividades de bienestar de GOTUPLAS.</p>
+        </div>
+    </header>
+
+    <section class="module-grid" aria-label="Contenido de Bienestar">
+        <article class="module-card">
+            <div class="module-card-top">
+                <span class="module-icon" aria-hidden="true">♡</span>
+                <span class="module-tag">En preparación</span>
+            </div>
+            <h2>Programas y actividades</h2>
+            <p>Próximamente encontrarás aquí información y recursos de bienestar.</p>
+        </article>
+    </section>
+</div>
+{% endblock %}

@@ -60,11 +60,29 @@ Cree la cuenta administradora; este comando también crea la base de datos:
 .\.venv\Scripts\python.exe .\app.py crear-admin
 ```
 
-La contraseña administrativa se define durante la creación y debe tener al menos 12 caracteres. Inicie el portal con `.\iniciar.ps1` e ingrese al panel de administración para crear las cuentas de los empleados.
+La contraseña administrativa se define durante la creación y debe tener al menos 6 caracteres. Inicie el portal con `.\iniciar.ps1` e ingrese al panel de administración para crear las cuentas de los empleados.
 
-Las cuentas nuevas creadas desde administración usan la cédula como usuario y los últimos cuatro dígitos como contraseña temporal. En el primer ingreso, el portal exige reemplazarla por una contraseña privada de al menos 12 caracteres. Las cuentas existentes pueden cambiarla desde el enlace **Contraseña** del portal. La cédula debe contener solo dígitos. El portal almacena contraseñas con hash, no en texto plano, y limita los intentos fallidos por cédula y dirección de red.
+Las cuentas con acceso únicamente al módulo **Empleado** ingresan con cédula; su contraseña temporal son los últimos cuatro dígitos. Las cuentas con acceso a **Administración**, **Talento Humano** o **Nómina** ingresan con correo corporativo y una contraseña temporal definida por Administración. En ambos casos, el portal exige cambiarla en el primer ingreso. Para crear el primer administrador, `crear-admin` solicita correo corporativo y contraseña temporal.
 
-**Advertencia de seguridad:** los últimos cuatro dígitos de la cédula son fáciles de adivinar y solo se usan para el primer ingreso. El control de intentos reduce intentos automatizados, pero no reemplaza MFA o inicio de sesión corporativo. No exponga el portal a Internet con esta política. Para uso en red empresarial, configure HTTPS y establezca `PORTAL_COOKIE_SECURE=true`.
+Si la cédula ya pertenece a una cuenta activa y no hay otro administrador disponible, convierta esa cuenta existente en administradora sin duplicarla:
+
+```powershell
+.\.venv\Scripts\python.exe .\app.py promover-admin-existente
+```
+
+El comando conserva los módulos que ya tenía la cuenta, agrega Administración y solicita correo corporativo y contraseña temporal. La contraseña deberá cambiarse al ingresar.
+
+Al actualizar una instalación existente, la base agrega el campo de correo sin eliminar usuarios ni solicitudes. Antes de iniciar sesión, configura el acceso del administrador existente con su correo corporativo y una contraseña temporal:
+
+```powershell
+.\.venv\Scripts\python.exe .\app.py configurar-acceso-interno
+```
+
+Después, ese administrador puede asignar correo desde **Usuarios del portal** a las cuentas internas existentes y definirles una contraseña temporal, que deberán cambiar al ingresar. Al habilitar acceso interno a una cuenta de empleado existente, también se solicita un correo corporativo y una contraseña temporal. Los empleados que solo tienen acceso al módulo Empleado continúan usando su cédula. El portal almacena contraseñas con hash, no en texto plano, y limita los intentos fallidos por identificador y dirección de red.
+
+Los administradores también pueden restablecer la contraseña de una cuenta desde **Usuarios del portal**. La contraseña nueva se guarda con hash y el usuario deberá cambiarla al iniciar sesión.
+
+**Advertencia de seguridad:** los últimos cuatro dígitos de la cédula son fáciles de adivinar y solo se usan para el primer ingreso de empleados exclusivos. El control de intentos reduce intentos automatizados, pero no reemplaza MFA o inicio de sesión corporativo. No exponga el portal a Internet con esta política. Para uso en red empresarial, configure HTTPS y establezca `PORTAL_COOKIE_SECURE=true`.
 
 ## Instancia pública solo para empleados
 
@@ -100,6 +118,8 @@ El modo empleado no reemplaza contraseñas temporales aleatorias, MFA ni las res
 
 Si un enlace no está configurado con una URL HTTP o HTTPS, el portal lo mostrará como pendiente de configuración. Configure las direcciones del servidor interno en `.env` antes de distribuir el acceso.
 
+**Bienestar** es una sección dentro de Talento Humano, accesible para las cuentas de Talento Humano y Administración. Aparece en la navegación lateral de TH y como acceso en el inicio de Administración; no agrega una tarjeta independiente al selector ni requiere un rol o tabla nuevos.
+
 Los usuarios y registros del portal viven en PostgreSQL, configurado mediante `PORTAL_DATABASE_URL`. Los adjuntos permanecen en `instance/soportes_permisos`, `instance/soportes_incapacidades` y `instance/documentos_solicitudes`; respalde tanto la base de datos como esos archivos, que contienen información personal sensible. La capacitación mantiene su base separada.
 
 El inicio de sesión protege el portal, pero los módulos enlazados mantienen su propio acceso. Este portal no crea inicio de sesión único ni impide que alguien abra directamente una URL de módulo; cada sistema debe proteger sus propias rutas si requiere acceso restringido.
@@ -107,11 +127,14 @@ El inicio de sesión protege el portal, pero los módulos enlazados mantienen su
 ## Solicitudes de permisos
 
 - Los empleados crean solicitudes con fecha, horas y motivo; la duración se calcula a partir del horario.
-- Si el motivo es una cita médica, se exige constancia o certificado en PDF, JPG o PNG (máximo 9 MB). Los soportes se guardan en `instance/soportes_permisos` con nombre aleatorio y solo el empleado solicitante y Talento Humano pueden descargarlos.
-- Una cuenta con rol **TH** aprueba o rechaza cada solicitud. Al aprobar, debe indicar manualmente si es descontable; el sistema no calcula descuentos y envía la solicitud a Nómina.
-- Las cuentas de Nómina solo ven las solicitudes enviadas para procesamiento y marcan cuando el trámite quedó registrado. No pueden acceder a los soportes médicos.
+- Si el motivo es una cita médica, se exige constancia o certificado en PDF, JPG o PNG (máximo 9 MB). Los soportes se guardan en `instance/soportes_permisos` con nombre aleatorio. Pueden consultarlos el empleado solicitante, Talento Humano y Nómina después de la aprobación final.
+- En las áreas configuradas con aprobación de jefatura, el flujo es: empleado solicita → TH preaprueba y envía al jefe inmediato → el jefe aprueba o rechaza. Si aprueba, vuelve a TH para la decisión final; si rechaza, la solicitud queda cerrada como rechazada. Para las demás áreas, TH revisa directamente.
+- Al aprobar finalmente, TH debe indicar manualmente si es descontable; el sistema no calcula descuentos y deja la solicitud aprobada disponible para el consolidado de Nómina.
+- Las cuentas de Nómina no aprueban ni procesan permisos individualmente: consultan la bandeja de permisos aprobados, el consolidado semanal, el motivo y detalle de cada permiso, y los soportes adjuntos. También pueden exportar las novedades.
 - Las bandejas de TH y Nómina permiten filtrar por nombre o cédula, rango de fechas y estado; Nómina puede consultar también los registros ya procesados.
-- Desde la administración, al crear una cuenta se solicitan nombre completo, cédula, área o proceso y tipo de cuenta: **Admin**, **Empleado**, **Nómina** o **Talento Humano (TH)**. Admin gestiona usuarios; TH revisa permisos; Nómina procesa los aprobados; Empleado solicita permisos. La contraseña inicial son los últimos cuatro dígitos de la cédula. Los campos y roles se agregan automáticamente a la base existente; se conservan los usuarios y solicitudes.
+- Desde la administración, al crear una cuenta se solicitan nombre completo, cédula, área o proceso y tipo de cuenta: **Admin**, **Empleado**, **Nómina** o **Talento Humano (TH)**. Las cuentas internas requieren correo corporativo y contraseña temporal manual, que se debe cambiar al primer ingreso; los empleados exclusivos continúan usando cédula y los últimos cuatro dígitos como contraseña temporal. Admin gestiona usuarios; TH aprueba permisos; Nómina consulta los aprobados y sus soportes; Empleado solicita permisos. Los campos se agregan automáticamente a la base existente; se conservan los usuarios y solicitudes.
+- El módulo **Trabajadores** está disponible para Admin y Talento Humano y consulta la misma tabla de usuarios del portal. Permite buscar y editar a todas las personas con cuenta; al crear un trabajador también crea una cuenta de Empleado con cédula y últimos cuatro dígitos como contraseña temporal, que se debe cambiar al ingresar. Incluye cédula, nombre, cargo, área, fecha de ingreso, estado, teléfono, correo, EPS, entidad de pensión y entidad de cesantías. Marcar un trabajador como inactivo también bloquea su acceso al portal. El correo de las cuentas internas se cambia desde Usuarios del portal para restablecer también su contraseña temporal.
+- Nómina puede descargar el consolidado semanal de permisos e incapacidades en CSV con las columnas del aplicativo biométrico: `SECUENCIA`, `CODNOM`, `EMPLEADO`, `EMPRESA`, `CENTROCOSTO`, `GRUPONOV`, `NOVEDAD`, `INICIO`, `FIN`, `VALOR`, `FECHA` y `ESTADO`.
 - Las cuentas desactivadas pueden reactivarse desde la tabla de usuarios.
 
 El estado y la decisión de descuento se almacenan en PostgreSQL. Las reglas laborales para decidir descuentos deben validarse con la empresa; el portal conserva la determinación manual de Talento Humano y no calcula valores salariales.

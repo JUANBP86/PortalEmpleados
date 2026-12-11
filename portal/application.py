@@ -24,7 +24,11 @@ from portal_db import (
     connection_scope,
     create_user,
     get_user_by_id,
+    get_user_by_cedula,
+    get_user_modules,
     init_db,
+    update_user_email,
+    update_user_password,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -34,6 +38,8 @@ app = Flask(__name__, root_path=str(BASE_DIRECTORY))
 EMPLOYEE_ONLY_ENDPOINTS = frozenset(
     {
         "change_password",
+        "area_manager_permissions",
+        "area_manager_review_permission",
         "employee_incapacities",
         "employee_permissions",
         "employee_service_request_document",
@@ -81,13 +87,33 @@ def format_nombre_saludo(value: str | None) -> str:
     parts = value.split() if value else []
     if not parts:
         return ""
+
+    if len(parts) == 1:
+        return parts[0].title()
     if len(parts) >= 3:
         first_name = parts[2]
-    elif len(parts) == 2:
-        first_name = parts[1]
+        surname = parts[0]
     else:
+        first_name = parts[1]
+        surname = parts[0]
+
+    return f"{first_name.title()} {surname.title()}"
+
+
+@app.template_filter("nombre_firma")
+def format_nombre_firma(value: str | None) -> str:
+    parts = value.split() if value else []
+    if not parts:
+        return ""
+    if len(parts) == 1:
         return parts[0].title()
-    return f"{first_name.title()} {parts[0].title()}"
+    if len(parts) >= 3:
+        first_name = parts[2]
+        surname = parts[0]
+    else:
+        first_name = parts[1]
+        surname = parts[0]
+    return f"{surname.title()} {first_name[0].upper()}."
 
 
 secret_key = os.environ.get("PORTAL_SECRET_KEY")
@@ -118,6 +144,8 @@ MAX_LOGIN_ATTEMPTS = 5
 LOCKOUT_MINUTES = 15
 MAX_SUPPORT_BYTES = 9 * 1024 * 1024
 CEDULA_PATTERN = re.compile(r"^[0-9]{4,20}$")
+EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+INTERNAL_LOGIN_MODULES = frozenset({"admin", "payroll", "th"})
 PERMISSION_REASONS = (
     "Cita médica",
     "Personal",
@@ -161,12 +189,20 @@ def valid_module_url(value: str) -> str:
 def load_user_and_check_csrf():
     user_id = session.get("user_id")
     g.user = get_user_by_id(user_id) if isinstance(user_id, int) else None
+    g.user_modules = get_user_modules(user_id) if g.user else []
+    g.active_module = session.get("active_module")
+    if g.active_module not in g.user_modules:
+        g.active_module = None
+        session.pop("active_module", None)
+    if len(g.user_modules) == 1:
+        g.active_module = g.user_modules[0]
+        session["active_module"] = g.active_module
     if user_id is not None and (
         g.user is None
         or not g.user["active"]
         or (
             app.config["EMPLOYEE_ONLY_MODE"]
-            and g.user["role"] != "employee"
+            and "employee" not in g.user_modules
         )
     ):
         session.clear()
@@ -205,6 +241,7 @@ def inject_template_context() -> dict[str, object]:
     return {
         "csrf_token": session.get("csrf_token", ""),
         "current_user": getattr(g, "user", None),
+        "g": g,
     }
 
 
@@ -234,7 +271,10 @@ def admin_required(function):
     @wraps(function)
     @login_required
     def wrapped(*args, **kwargs):
-        if g.user["role"] != "admin":
+        if (
+            "admin" not in getattr(g, "user_modules", [])
+            or g.active_module != "admin"
+        ):
             abort(403)
         return function(*args, **kwargs)
 
@@ -245,7 +285,17 @@ def role_required(*roles):
     def decorate(function):
         @wraps(function)
         def wrapped(*args, **kwargs):
-            if g.user["role"] not in roles:
+            role_to_module = {
+                "employee": "employee",
+                "th": "th",
+                "payroll": "payroll",
+                "admin": "admin",
+            }
+            allowed_modules = {role_to_module[role] for role in roles}
+            if (
+                g.active_module not in allowed_modules
+                or g.active_module not in getattr(g, "user_modules", [])
+            ):
                 abort(403)
             return function(*args, **kwargs)
 
@@ -262,11 +312,19 @@ def fetch_permission_requests(where_clause: str, parameters: tuple = ()):
                    employee.cedula AS employee_cedula,
                    employee.area AS employee_area,
                    reviewer.nombre AS reviewer_name,
-                   processor.nombre AS processor_name
+                   processor.nombre AS processor_name,
+                   assigned_manager.nombre AS assigned_manager_name,
+                   previewer.nombre AS previewer_name,
+                   manager_reviewer.nombre AS manager_reviewer_name
             FROM permission_requests pr
             JOIN users employee ON employee.id = pr.employee_id
             LEFT JOIN users reviewer ON reviewer.id = pr.hr_reviewer_id
             LEFT JOIN users processor ON processor.id = pr.payroll_processor_id
+            LEFT JOIN users assigned_manager
+                ON assigned_manager.id = pr.assigned_manager_id
+            LEFT JOIN users previewer ON previewer.id = pr.th_previewer_id
+            LEFT JOIN users manager_reviewer
+                ON manager_reviewer.id = pr.manager_reviewer_id
             {where_clause}
             ORDER BY pr.created_at DESC, pr.id DESC
             """,
@@ -391,25 +449,119 @@ def save_pdf_document(upload):
 def create_initial_admin() -> None:
     cedula = input("Cédula del administrador: ").strip()
     nombre = input("Nombre del administrador: ").strip()
+    email = input("Correo corporativo del administrador: ").strip().lower()
     if not CEDULA_PATTERN.fullmatch(cedula):
         raise SystemExit("La cédula debe contener entre 4 y 20 dígitos.")
     if not nombre or len(nombre) > 120:
         raise SystemExit("Ingrese un nombre válido (máximo 120 caracteres).")
+    if not EMAIL_PATTERN.fullmatch(email):
+        raise SystemExit("Ingrese un correo corporativo válido.")
 
-    password = getpass("Contraseña administrativa (mínimo 12 caracteres): ")
+    password = getpass("Contraseña temporal (mínimo 6 caracteres): ")
     confirmation = getpass("Confirme la contraseña: ")
-    if len(password) < 12:
+    if len(password) < 6:
         raise SystemExit(
-            "La contraseña administrativa debe tener al menos 12 caracteres."
+            "La contraseña temporal debe tener al menos 6 caracteres."
         )
     if password != confirmation:
         raise SystemExit("Las contraseñas no coinciden.")
 
     try:
-        create_user(cedula, nombre, "admin", generate_password_hash(password))
+        create_user(
+            cedula,
+            nombre,
+            "admin",
+            generate_password_hash(password),
+            must_change_password=True,
+            email=email,
+        )
     except IntegrityError as error:
-        raise SystemExit("Ya existe una cuenta con esa cédula.") from error
+        raise SystemExit(
+            "Ya existe una cuenta con esa cédula o correo."
+        ) from error
     print("Cuenta administradora creada.")
+
+
+def configure_internal_login() -> None:
+    cedula = input("Cédula de la cuenta interna: ").strip()
+    user = get_user_by_cedula(cedula)
+    if user is None:
+        raise SystemExit("No existe una cuenta con esa cédula.")
+    if not INTERNAL_LOGIN_MODULES.intersection(get_user_modules(user["id"])):
+        raise SystemExit("La cuenta no tiene acceso a módulos internos.")
+
+    email = input("Correo corporativo: ").strip().lower()
+    if len(email) > 254 or not EMAIL_PATTERN.fullmatch(email):
+        raise SystemExit("Ingrese un correo corporativo válido.")
+    password = getpass("Contraseña temporal (mínimo 6 caracteres): ")
+    confirmation = getpass("Confirme la contraseña: ")
+    if len(password) < 6 or len(password) > 128:
+        raise SystemExit("La contraseña temporal debe tener entre 6 y 128 caracteres.")
+    if password != confirmation:
+        raise SystemExit("Las contraseñas no coinciden.")
+    try:
+        update_user_email(user["id"], email)
+    except IntegrityError as error:
+        raise SystemExit("Ese correo ya está asignado a otra cuenta.") from error
+    update_user_password(
+        user["id"],
+        generate_password_hash(password),
+        must_change_password=True,
+    )
+    print("Acceso interno actualizado. Se solicitará cambiar la contraseña al ingresar.")
+
+
+def promote_existing_admin() -> None:
+    cedula = input("Cédula de la cuenta que será administradora: ").strip()
+    if not CEDULA_PATTERN.fullmatch(cedula):
+        raise SystemExit("La cédula debe contener entre 4 y 20 dígitos.")
+    user = get_user_by_cedula(cedula)
+    if user is None:
+        raise SystemExit("No existe una cuenta con esa cédula.")
+    if not user["active"]:
+        raise SystemExit("La cuenta está inactiva. No se modificó.")
+
+    email = input("Correo corporativo del administrador: ").strip().lower()
+    if len(email) > 254 or not EMAIL_PATTERN.fullmatch(email):
+        raise SystemExit("Ingrese un correo corporativo válido.")
+    password = getpass("Contraseña temporal (mínimo 6 caracteres): ")
+    confirmation = getpass("Confirme la contraseña: ")
+    if len(password) < 6 or len(password) > 128:
+        raise SystemExit("La contraseña temporal debe tener entre 6 y 128 caracteres.")
+    if password != confirmation:
+        raise SystemExit("Las contraseñas no coinciden.")
+
+    modules = set(get_user_modules(user["id"]))
+    modules.add("admin")
+    try:
+        with connection_scope() as connection:
+            connection.execute(
+                """
+                UPDATE users
+                SET role = 'admin', email = ?, password_hash = ?,
+                    must_change_password = 1
+                WHERE id = ?
+                """,
+                (email, generate_password_hash(password), user["id"]),
+            )
+            connection.execute(
+                "DELETE FROM user_module_permissions WHERE user_id = ?",
+                (user["id"],),
+            )
+            connection.executemany(
+                """
+                INSERT INTO user_module_permissions (user_id, module)
+                VALUES (?, ?)
+                """,
+                [(user["id"], module) for module in sorted(modules)],
+            )
+    except IntegrityError as error:
+        raise SystemExit(
+            "Ese correo ya está asignado a otra cuenta. No se modificó el usuario."
+        ) from error
+    print(
+        "Cuenta actualizada como administradora. Se solicitará cambiar la contraseña al ingresar."
+    )
 
 
 def main() -> None:
@@ -417,12 +569,22 @@ def main() -> None:
     parser.add_argument(
         "command",
         nargs="?",
-        choices=["crear-admin"],
-        help="Crear la primera cuenta administradora",
+        choices=[
+            "crear-admin",
+            "configurar-acceso-interno",
+            "promover-admin-existente",
+        ],
+        help="Crear o configurar una cuenta administradora",
     )
     args = parser.parse_args()
     if args.command == "crear-admin":
         create_initial_admin()
+        return
+    if args.command == "configurar-acceso-interno":
+        configure_internal_login()
+        return
+    if args.command == "promover-admin-existente":
+        promote_existing_admin()
         return
 
     port = int(os.environ.get("PORTAL_PORT", "8510"))

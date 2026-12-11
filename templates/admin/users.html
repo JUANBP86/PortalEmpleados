@@ -1,0 +1,283 @@
+{% extends "base.html" %}
+{% block title %}Usuarios | Talento Humano{% endblock %}
+{% block content %}
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">ADMINISTRACIÓN</p>
+        <h1>Usuarios del portal</h1>
+        <p class="muted">Solo las cuentas registradas por un administrador pueden iniciar sesión.</p>
+    </div>
+    <a class="button button-secondary" href="{{ url_for('home') }}">← Volver al inicio</a>
+</div>
+
+<section class="admin-link admin-link-form">
+    <h2>Crear usuario</h2>
+    <p class="muted">Los empleados exclusivos ingresan con cédula y sus últimos cuatro dígitos como contraseña temporal. Las cuentas con acceso a Administración, Nómina o Talento Humano requieren correo corporativo y una contraseña temporal definida aquí.</p>
+    <form method="post" class="form-stack user-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="user_search" value="{{ user_search }}">
+        <label for="nombre">Nombre completo
+            <input id="nombre" name="nombre" maxlength="120" required>
+        </label>
+        <label for="cedula">Cédula (solo dígitos)
+            <input id="cedula" name="cedula" inputmode="numeric" maxlength="20" required>
+        </label>
+        <label for="email">Correo corporativo (requerido para módulos internos)
+            <input id="email" name="email" type="email" maxlength="254"
+                   autocomplete="email" placeholder="usuario@empresa.com">
+        </label>
+        <label for="initial-password">Contraseña temporal (requerida para módulos internos)
+            <input id="initial-password" name="initial_password" type="password"
+                   minlength="6" maxlength="128" autocomplete="new-password">
+        </label>
+        <label for="area">Área o proceso
+            <input id="area" name="area" maxlength="100" required
+                   placeholder="Ej.: Producción, Administración">
+        </label>
+        <label for="role">Tipo de cuenta
+            <select id="role" name="role">
+                <option value="admin">Admin</option>
+                <option value="th">Talento Humano (TH)</option>
+                <option value="employee">Empleado</option>
+                <option value="payroll">Nómina</option>
+            </select>
+        </label>
+        <fieldset class="module-permissions">
+            <legend>Módulos permitidos</legend>
+            <label class="module-check-label">
+                <input type="checkbox" name="modules" value="employee">
+                <span class="module-check-icon">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                </span>
+                Empleado
+            </label>
+            <label class="module-check-label">
+                <input type="checkbox" name="modules" value="th">
+                <span class="module-check-icon">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                </span>
+                Talento Humano
+            </label>
+            <label class="module-check-label">
+                <input type="checkbox" name="modules" value="payroll">
+                <span class="module-check-icon">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+                </span>
+                Nómina
+            </label>
+            <label class="module-check-label">
+                <input type="checkbox" name="modules" value="admin">
+                <span class="module-check-icon">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M4.93 4.93a10 10 0 0 0 0 14.14"/></svg>
+                </span>
+                Administración
+            </label>
+        </fieldset>
+        <button class="button button-primary user-create-button" type="submit">Crear cuenta</button>
+    </form>
+</section>
+
+<section class="admin-link">
+    <h2>Cuentas existentes</h2>
+    <form method="get" action="{{ url_for('manage_users') }}" class="user-search-form">
+        <label for="user-search">Buscar personal por nombre, cédula o correo
+            <input id="user-search" name="buscar" type="search" maxlength="120"
+                   value="{{ user_search }}" placeholder="Ej.: María Pérez, cédula o correo">
+        </label>
+        <button class="button button-primary" type="submit">Buscar</button>
+        {% if user_search %}
+        <a class="button button-secondary" href="{{ url_for('manage_users') }}">Limpiar</a>
+        {% endif %}
+    </form>
+    <p class="user-search-count">
+        {{ users|length }} {{ "resultado" if users|length == 1 else "resultados" }}
+        {% if user_search %}para “{{ user_search }}”{% endif %}
+    </p>
+    <div class="table-wrap">
+        <table class="users-table">
+            <thead>
+                <tr>
+                    <th>Nombre</th>
+                    <th>Cédula</th>
+                    <th>Correo de acceso</th>
+                    <th>Área / proceso</th>
+                    <th>Rol</th>
+                    <th>Estado</th>
+                    <th>Módulos</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for user in users %}
+                <tr>
+                    <td><strong>{{ user["nombre"] }}</strong></td>
+                    <td>{{ user["cedula"] }}</td>
+                    <td>
+                        <details class="user-module-editor">
+                            <summary class="link-button">{{ user["email"] or "Asignar correo" }}</summary>
+                            <div class="user-module-editor-panel">
+                                <form method="post"
+                                      action="{{ url_for('update_user_login_email', user_id=user['id']) }}"
+                                      class="module-access-form">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                    <input type="hidden" name="user_search" value="{{ user_search }}">
+                                    <label for="user-email-{{ user['id'] }}">Correo corporativo
+                                        <input id="user-email-{{ user['id'] }}" name="email"
+                                               type="email" maxlength="254"
+                                               value="{{ user['email'] or '' }}"
+                                               autocomplete="email">
+                                    </label>
+                                    {% if "th" in user_modules[user['id']] or "payroll" in user_modules[user['id']] or "admin" in user_modules[user['id']] %}
+                                    <label for="user-email-password-{{ user['id'] }}">Nueva contraseña temporal
+                                        <input id="user-email-password-{{ user['id'] }}"
+                                               name="initial_password" type="password"
+                                               minlength="6" maxlength="128"
+                                               autocomplete="new-password" required>
+                                    </label>
+                                    {% endif %}
+                                    <button class="button button-primary user-admin-action-button" type="submit">
+                                        Guardar correo
+                                    </button>
+                                </form>
+                            </div>
+                        </details>
+                    </td>
+                    <td>{{ user["area"] or "Sin registrar" }}</td>
+                    <td>{{ {"admin": "Admin", "th": "TH", "employee": "Empleado", "payroll": "Nómina"}[user["role"]] }}</td>
+                    <td>
+                        <span class="status-badge {{ 'status-completed' if user['active'] else 'status-rejected' }}">
+                            {{ "Activo" if user["active"] else "Inactivo" }}
+                        </span>
+                    </td>
+                    <td>
+                        {# Módulos actuales como badges pequeños #}
+                        <div class="user-module-badges">
+                            {% for mod in ["employee", "th", "payroll", "admin"] %}
+                            {% if mod in user_modules[user['id']] %}
+                            <span class="user-module-badge user-module-badge-{{ mod }}">
+                                {{ {"employee": "Emp", "th": "TH", "payroll": "Nóm", "admin": "Adm"}[mod] }}
+                            </span>
+                            {% endif %}
+                            {% endfor %}
+                        </div>
+                        {% if manager_areas.get(user['id']) %}
+                        <small class="user-manager-areas">
+                            Jefe: {{ manager_areas[user['id']]|sort|join(", ") }}
+                        </small>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <div class="user-actions">
+                            <details class="user-module-editor">
+                                <summary class="link-button">Asignar como jefe</summary>
+                                <div class="user-module-editor-panel">
+                                    <form method="post"
+                                          action="{{ url_for('update_area_manager_access', user_id=user['id']) }}"
+                                          class="module-access-form">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                        <input type="hidden" name="user_search" value="{{ user_search }}">
+                                        <strong>Áreas bajo su responsabilidad</strong>
+                                        {% for area in available_areas %}
+                                        <label class="module-check-label module-check-sm">
+                                            <input type="checkbox" name="areas" value="{{ area }}"
+                                                   {% if area in manager_areas.get(user['id'], []) %}checked{% endif %}>
+                                            {{ area }}
+                                        </label>
+                                        {% else %}
+                                        <span class="muted">No hay áreas registradas.</span>
+                                        {% endfor %}
+                                        <button class="button button-primary user-admin-action-button" type="submit">
+                                            Guardar áreas
+                                        </button>
+                                    </form>
+                                </div>
+                            </details>
+                            <details class="user-module-editor">
+                                <summary class="link-button">Cambiar contraseña</summary>
+                                <div class="user-module-editor-panel">
+                                    <form method="post"
+                                          action="{{ url_for('reset_user_password', user_id=user['id']) }}"
+                                          class="module-access-form">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                        <input type="hidden" name="user_search" value="{{ user_search }}">
+                                        <label for="new-password-{{ user['id'] }}">Nueva contraseña
+                                            <input id="new-password-{{ user['id'] }}" name="new_password"
+                                                   type="password" minlength="6" maxlength="128"
+                                                   autocomplete="new-password" required>
+                                        </label>
+                                        <label for="confirm-password-{{ user['id'] }}">Confirmar contraseña
+                                            <input id="confirm-password-{{ user['id'] }}" name="confirm_password"
+                                                   type="password" minlength="6" maxlength="128"
+                                                   autocomplete="new-password" required>
+                                        </label>
+                                        <button class="button button-primary user-admin-action-button" type="submit">
+                                            Actualizar contraseña
+                                        </button>
+                                    </form>
+                                </div>
+                            </details>
+                            {# Editar módulos #}
+                            <details class="user-module-editor">
+                                <summary class="link-button">Editar módulos</summary>
+                                <div class="user-module-editor-panel">
+                                    <form method="post" action="{{ url_for('update_user_access', user_id=user['id']) }}"
+                                          class="module-access-form">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                        <input type="hidden" name="user_search" value="{{ user_search }}">
+                                        <label class="module-check-label module-check-sm">
+                                            <input type="checkbox" name="modules" value="employee"
+                                                   {% if "employee" in user_modules[user['id']] %}checked{% endif %}>
+                                            Empleado
+                                        </label>
+                                        <label class="module-check-label module-check-sm">
+                                            <input type="checkbox" name="modules" value="th"
+                                                   {% if "th" in user_modules[user['id']] %}checked{% endif %}>
+                                            TH
+                                        </label>
+                                        <label class="module-check-label module-check-sm">
+                                            <input type="checkbox" name="modules" value="payroll"
+                                                   {% if "payroll" in user_modules[user['id']] %}checked{% endif %}>
+                                            Nómina
+                                        </label>
+                                        <label class="module-check-label module-check-sm">
+                                            <input type="checkbox" name="modules" value="admin"
+                                                   {% if "admin" in user_modules[user['id']] %}checked{% endif %}>
+                                            Admin
+                                        </label>
+                                        <label for="modules-password-{{ user['id'] }}">Contraseña temporal al habilitar módulos internos
+                                            <input id="modules-password-{{ user['id'] }}"
+                                                   name="initial_password" type="password"
+                                                   minlength="6" maxlength="128"
+                                                   autocomplete="new-password">
+                                        </label>
+                                        <button class="button button-primary user-admin-action-button" type="submit">
+                                            Guardar
+                                        </button>
+                                    </form>
+                                </div>
+                            </details>
+                            {# Activar / desactivar #}
+                            {% if user["active"] %}
+                            <form method="post" action="{{ url_for('deactivate_user', user_id=user['id']) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                <input type="hidden" name="user_search" value="{{ user_search }}">
+                                <button class="link-button danger" type="submit">Desactivar</button>
+                            </form>
+                            {% else %}
+                            <form method="post" action="{{ url_for('activate_user', user_id=user['id']) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                <input type="hidden" name="user_search" value="{{ user_search }}">
+                                <button class="link-button" type="submit">Reactivar</button>
+                            </form>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="8">{% if user_search %}No se encontraron usuarios que coincidan con la búsqueda.{% else %}No hay usuarios registrados.{% endif %}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}

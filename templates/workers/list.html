@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}Trabajadores | Portal{% endblock %}
+{% block content %}
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">GESTIÓN DE PERSONAL</p>
+        <h1>Trabajadores</h1>
+        <p class="muted">Consulta y actualiza la información general del personal.</p>
+    </div>
+    <a class="button button-secondary" href="{{ url_for('home') }}">← Volver al inicio</a>
+</div>
+
+<section class="admin-link">
+    <div class="worker-toolbar">
+        <form method="get" action="{{ url_for('workers_index') }}" class="user-search-form">
+            <label for="worker-search">Buscar por cédula, nombre, cargo o área
+                <input id="worker-search" name="buscar" type="search" maxlength="120"
+                       value="{{ search }}" placeholder="Ej.: cédula o nombre">
+            </label>
+            <button class="button button-secondary" type="submit">Buscar</button>
+            {% if search %}
+            <a class="button button-secondary" href="{{ url_for('workers_index') }}">Limpiar</a>
+            {% endif %}
+        </form>
+        <a class="button button-primary" href="{{ url_for('workers_create') }}">+ Agregar trabajador</a>
+    </div>
+    <p class="user-search-count">
+        {{ workers|length }} {{ "trabajador" if workers|length == 1 else "trabajadores" }}
+        {% if search %}encontrados{% endif %}
+    </p>
+
+    {% if workers %}
+    <div class="table-wrap worker-table-wrap" role="region"
+         aria-label="Listado de trabajadores; desplázate horizontalmente para ver todas las columnas"
+         tabindex="0">
+        <table class="worker-table">
+            <thead>
+                <tr>
+                    <th>Cédula</th>
+                    <th>Nombre</th>
+                    <th>Cargo</th>
+                    <th>Área</th>
+                    <th>Ingreso</th>
+                    <th>Estado</th>
+                    <th>Teléfono</th>
+                    <th>Correo</th>
+                    <th>EPS</th>
+                    <th>Pensión</th>
+                    <th>Cesantías</th>
+                    <th>Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for worker in workers %}
+                <tr>
+                    <td>{{ worker["cedula"] }}</td>
+                    <td><strong>{{ worker["nombre"] }}</strong></td>
+                    <td>{{ worker["cargo"] or "—" }}</td>
+                    <td>{{ worker["area"] or "—" }}</td>
+                    <td>{{ worker["fecha_ingreso"] | fecha if worker["fecha_ingreso"] else "—" }}</td>
+                    <td>
+                        <span class="status-badge {{ 'status-completed' if worker['estado'] == 'activo' else 'status-rejected' }}">
+                            {{ "Activo" if worker["estado"] == "activo" else "Inactivo" }}
+                        </span>
+                    </td>
+                    <td>{{ worker["telefono"] or "—" }}</td>
+                    <td>{{ worker["correo"] or "—" }}</td>
+                    <td>{{ worker["eps"] or "—" }}</td>
+                    <td>{{ worker["entidad_pension"] or "—" }}</td>
+                    <td>{{ worker["entidad_cesantias"] or "—" }}</td>
+                    <td>
+                        <a class="button button-secondary worker-edit-button"
+                           href="{{ url_for('workers_edit', worker_id=worker['id']) }}">
+                            Editar
+                        </a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <p>{% if search %}No se encontraron trabajadores para esa búsqueda.{% else %}Aún no hay trabajadores registrados.{% endif %}</p>
+        {% if not search %}
+        <a class="button button-primary" href="{{ url_for('workers_create') }}">Agregar primer trabajador</a>
+        {% endif %}
+    </div>
+    {% endif %}
+</section>
+{% endblock %}

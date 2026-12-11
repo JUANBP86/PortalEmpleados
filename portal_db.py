@@ -115,7 +115,14 @@ def init_postgres_db() -> None:
             created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP::text),
             area TEXT NOT NULL DEFAULT '',
             must_change_password INTEGER NOT NULL DEFAULT 0
-                CHECK (must_change_password IN (0, 1))
+                CHECK (must_change_password IN (0, 1)),
+            email TEXT,
+            cargo TEXT NOT NULL DEFAULT '',
+            fecha_ingreso TEXT NOT NULL DEFAULT '',
+            telefono TEXT NOT NULL DEFAULT '',
+            eps TEXT NOT NULL DEFAULT '',
+            entidad_pension TEXT NOT NULL DEFAULT '',
+            entidad_cesantias TEXT NOT NULL DEFAULT ''
         )
         """,
         """
@@ -124,6 +131,20 @@ def init_postgres_db() -> None:
             username TEXT NOT NULL,
             remote_addr TEXT NOT NULL,
             attempted_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP::text)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS user_module_permissions (
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            module TEXT NOT NULL CHECK (module IN ('employee', 'th', 'payroll', 'admin')),
+            PRIMARY KEY (user_id, module)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS area_manager_areas (
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            area TEXT NOT NULL,
+            PRIMARY KEY (user_id, area)
         )
         """,
         """
@@ -147,7 +168,18 @@ def init_postgres_db() -> None:
                 CHECK (payroll_discount IN (0, 1) OR payroll_discount IS NULL),
             hr_reviewer_id INTEGER REFERENCES users(id),
             hr_reviewed_at TEXT,
+            hr_signature_name TEXT,
             hr_note TEXT,
+            review_stage TEXT NOT NULL DEFAULT 'th_initial'
+                CHECK (review_stage IN ('th_initial', 'manager', 'th_final')),
+            assigned_manager_id INTEGER REFERENCES users(id),
+            th_previewer_id INTEGER REFERENCES users(id),
+            th_preapproved_at TEXT,
+            th_preapproval_note TEXT,
+            manager_reviewer_id INTEGER REFERENCES users(id),
+            manager_reviewed_at TEXT,
+            manager_decision TEXT,
+            manager_note TEXT,
             payroll_processor_id INTEGER REFERENCES users(id),
             payroll_processed_at TEXT,
             payroll_note TEXT,
@@ -208,6 +240,24 @@ def init_postgres_db() -> None:
         "CREATE INDEX IF NOT EXISTS idx_login_attempts_time ON login_attempts(attempted_at)",
         "CREATE INDEX IF NOT EXISTS idx_permission_requests_employee ON permission_requests(employee_id, created_at)",
         "CREATE INDEX IF NOT EXISTS idx_permission_requests_status ON permission_requests(status, created_at)",
+        "ALTER TABLE permission_requests ADD COLUMN IF NOT EXISTS hr_signature_name TEXT",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS cargo TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS fecha_ingreso TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS telefono TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS eps TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS entidad_pension TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS entidad_cesantias TEXT NOT NULL DEFAULT ''",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower ON users(lower(email)) WHERE email IS NOT NULL",
+        "ALTER TABLE permission_requests ADD COLUMN IF NOT EXISTS review_stage TEXT NOT NULL DEFAULT 'th_initial'",
+        "ALTER TABLE permission_requests ADD COLUMN IF NOT EXISTS assigned_manager_id INTEGER REFERENCES users(id)",
+        "ALTER TABLE permission_requests ADD COLUMN IF NOT EXISTS th_previewer_id INTEGER REFERENCES users(id)",
+        "ALTER TABLE permission_requests ADD COLUMN IF NOT EXISTS th_preapproved_at TEXT",
+        "ALTER TABLE permission_requests ADD COLUMN IF NOT EXISTS th_preapproval_note TEXT",
+        "ALTER TABLE permission_requests ADD COLUMN IF NOT EXISTS manager_reviewer_id INTEGER REFERENCES users(id)",
+        "ALTER TABLE permission_requests ADD COLUMN IF NOT EXISTS manager_reviewed_at TEXT",
+        "ALTER TABLE permission_requests ADD COLUMN IF NOT EXISTS manager_decision TEXT",
+        "ALTER TABLE permission_requests ADD COLUMN IF NOT EXISTS manager_note TEXT",
         "CREATE INDEX IF NOT EXISTS idx_incapacity_requests_employee ON incapacity_requests(employee_id, created_at)",
         "CREATE INDEX IF NOT EXISTS idx_incapacity_requests_status ON incapacity_requests(status, created_at)",
         "CREATE INDEX IF NOT EXISTS idx_employee_service_requests_queue ON employee_service_requests(request_type, status, created_at)",
@@ -216,6 +266,93 @@ def init_postgres_db() -> None:
     with connection_scope() as connection:
         for statement in statements:
             connection.execute(statement)
+        connection.execute(
+            """
+            INSERT INTO user_module_permissions (user_id, module)
+            SELECT id,
+                CASE role
+                    WHEN 'th' THEN 'th'
+                    WHEN 'payroll' THEN 'payroll'
+                    WHEN 'admin' THEN 'admin'
+                    ELSE 'employee'
+                END
+            FROM users
+            ON CONFLICT (user_id, module) DO NOTHING
+            """
+        )
+        legacy_workers = connection.execute(
+            "SELECT to_regclass('workers') AS table_name"
+        ).fetchone()
+        if legacy_workers and legacy_workers["table_name"]:
+            connection.execute(
+                """
+                UPDATE users
+                SET cargo = COALESCE(
+                        NULLIF(cargo, ''),
+                        (SELECT NULLIF(w.cargo, '')
+                         FROM workers w WHERE w.cedula = users.cedula)
+                    ),
+                    area = COALESCE(
+                        NULLIF(area, ''),
+                        (SELECT NULLIF(w.area, '')
+                         FROM workers w WHERE w.cedula = users.cedula)
+                    ),
+                    fecha_ingreso = COALESCE(
+                        NULLIF(fecha_ingreso, ''),
+                        (SELECT NULLIF(w.fecha_ingreso, '')
+                         FROM workers w WHERE w.cedula = users.cedula)
+                    ),
+                    telefono = COALESCE(
+                        NULLIF(telefono, ''),
+                        (SELECT NULLIF(w.telefono, '')
+                         FROM workers w WHERE w.cedula = users.cedula)
+                    ),
+                    email = COALESCE(
+                        NULLIF(email, ''),
+                        (SELECT w.correo
+                         FROM workers w
+                         WHERE w.cedula = users.cedula
+                           AND w.correo <> ''
+                           AND NOT EXISTS (
+                               SELECT 1 FROM users other
+                               WHERE lower(other.email) = lower(w.correo)
+                                 AND other.id <> users.id
+                           )
+                           AND NOT EXISTS (
+                               SELECT 1
+                               FROM workers duplicate
+                               JOIN users other
+                                 ON other.cedula = duplicate.cedula
+                               WHERE lower(duplicate.correo) = lower(w.correo)
+                                 AND other.id <> users.id
+                           ))
+                    ),
+                    eps = COALESCE(
+                        NULLIF(eps, ''),
+                        (SELECT NULLIF(w.eps, '')
+                         FROM workers w WHERE w.cedula = users.cedula)
+                    ),
+                    entidad_pension = COALESCE(
+                        NULLIF(entidad_pension, ''),
+                        (SELECT NULLIF(w.entidad_pension, '')
+                         FROM workers w WHERE w.cedula = users.cedula)
+                    ),
+                    entidad_cesantias = COALESCE(
+                        NULLIF(entidad_cesantias, ''),
+                        (SELECT NULLIF(w.entidad_cesantias, '')
+                         FROM workers w WHERE w.cedula = users.cedula)
+                    ),
+                    active = CASE
+                        WHEN (SELECT w.estado FROM workers w
+                              WHERE w.cedula = users.cedula) = 'inactivo'
+                        THEN 0 ELSE active
+                    END
+                WHERE EXISTS (
+                    SELECT 1 FROM workers w WHERE w.cedula = users.cedula
+                )
+                """
+            )
+            connection.execute("ALTER TABLE workers RENAME TO workers_legacy")
 
 
 def init_sqlite_db() -> None:
@@ -236,7 +373,14 @@ def init_sqlite_db() -> None:
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     area TEXT NOT NULL DEFAULT '',
                     must_change_password INTEGER NOT NULL DEFAULT 0
-                        CHECK (must_change_password IN (0, 1))
+                        CHECK (must_change_password IN (0, 1)),
+                    email TEXT,
+                    cargo TEXT NOT NULL DEFAULT '',
+                    fecha_ingreso TEXT NOT NULL DEFAULT '',
+                    telefono TEXT NOT NULL DEFAULT '',
+                    eps TEXT NOT NULL DEFAULT '',
+                    entidad_pension TEXT NOT NULL DEFAULT '',
+                    entidad_cesantias TEXT NOT NULL DEFAULT ''
                 );
 
                 CREATE TABLE IF NOT EXISTS login_attempts (
@@ -248,6 +392,20 @@ def init_sqlite_db() -> None:
 
                 CREATE INDEX IF NOT EXISTS idx_login_attempts_time
                     ON login_attempts(attempted_at);
+
+                CREATE TABLE IF NOT EXISTS user_module_permissions (
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    module TEXT NOT NULL CHECK (
+                        module IN ('employee', 'th', 'payroll', 'admin')
+                    ),
+                    PRIMARY KEY (user_id, module)
+                );
+
+                CREATE TABLE IF NOT EXISTS area_manager_areas (
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    area TEXT NOT NULL,
+                    PRIMARY KEY (user_id, area)
+                );
                 """
             )
             user_table_sql = connection.execute(
@@ -264,6 +422,23 @@ def init_sqlite_db() -> None:
                     if "must_change_password" in user_columns
                     else "0"
                 )
+                email_value = "email" if "email" in user_columns else "NULL"
+                cargo_value = "cargo" if "cargo" in user_columns else "''"
+                hire_date_value = (
+                    "fecha_ingreso" if "fecha_ingreso" in user_columns else "''"
+                )
+                phone_value = "telefono" if "telefono" in user_columns else "''"
+                eps_value = "eps" if "eps" in user_columns else "''"
+                pension_value = (
+                    "entidad_pension"
+                    if "entidad_pension" in user_columns
+                    else "''"
+                )
+                severance_value = (
+                    "entidad_cesantias"
+                    if "entidad_cesantias" in user_columns
+                    else "''"
+                )
                 connection.execute(
                     """
                     CREATE TABLE users_new (
@@ -278,7 +453,14 @@ def init_sqlite_db() -> None:
                         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                         area TEXT NOT NULL DEFAULT '',
                         must_change_password INTEGER NOT NULL DEFAULT 0
-                            CHECK (must_change_password IN (0, 1))
+                            CHECK (must_change_password IN (0, 1)),
+                        email TEXT,
+                        cargo TEXT NOT NULL DEFAULT '',
+                        fecha_ingreso TEXT NOT NULL DEFAULT '',
+                        telefono TEXT NOT NULL DEFAULT '',
+                        eps TEXT NOT NULL DEFAULT '',
+                        entidad_pension TEXT NOT NULL DEFAULT '',
+                        entidad_cesantias TEXT NOT NULL DEFAULT ''
                     )
                     """
                 )
@@ -286,9 +468,13 @@ def init_sqlite_db() -> None:
                     f"""
                     INSERT INTO users_new
                         (id, cedula, nombre, role, password_hash, active,
-                         created_at, area, must_change_password)
+                         created_at, area, must_change_password, email, cargo,
+                         fecha_ingreso, telefono, eps, entidad_pension,
+                         entidad_cesantias)
                     SELECT id, cedula, nombre, role, password_hash, active,
-                           created_at, {area_value}, {must_change_value}
+                           created_at, {area_value}, {must_change_value}, {email_value},
+                           {cargo_value}, {hire_date_value}, {phone_value},
+                           {eps_value}, {pension_value}, {severance_value}
                     FROM users
                     """
                 )
@@ -302,6 +488,103 @@ def init_sqlite_db() -> None:
                         CHECK (must_change_password IN (0, 1))
                     """
                 )
+
+            user_columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(users)").fetchall()
+            }
+            if "email" not in user_columns:
+                connection.execute("ALTER TABLE users ADD COLUMN email TEXT")
+            user_worker_columns = {
+                "cargo": "TEXT NOT NULL DEFAULT ''",
+                "fecha_ingreso": "TEXT NOT NULL DEFAULT ''",
+                "telefono": "TEXT NOT NULL DEFAULT ''",
+                "eps": "TEXT NOT NULL DEFAULT ''",
+                "entidad_pension": "TEXT NOT NULL DEFAULT ''",
+                "entidad_cesantias": "TEXT NOT NULL DEFAULT ''",
+            }
+            for column, definition in user_worker_columns.items():
+                if column not in user_columns:
+                    connection.execute(
+                        f"ALTER TABLE users ADD COLUMN {column} {definition}"
+                    )
+            connection.execute(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower
+                ON users(lower(email)) WHERE email IS NOT NULL
+                """
+            )
+            table_names = {
+                row["name"]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                ).fetchall()
+            }
+            if "workers" in table_names:
+                connection.execute(
+                    """
+                    UPDATE users
+                    SET cargo = COALESCE(
+                            NULLIF(cargo, ''),
+                            (SELECT NULLIF(w.cargo, '')
+                             FROM workers w WHERE w.cedula = users.cedula)
+                        ),
+                        area = COALESCE(
+                            NULLIF(area, ''),
+                            (SELECT NULLIF(w.area, '')
+                             FROM workers w WHERE w.cedula = users.cedula)
+                        ),
+                        fecha_ingreso = COALESCE(
+                            NULLIF(fecha_ingreso, ''),
+                            (SELECT NULLIF(w.fecha_ingreso, '')
+                             FROM workers w WHERE w.cedula = users.cedula)
+                        ),
+                        telefono = COALESCE(
+                            NULLIF(telefono, ''),
+                            (SELECT NULLIF(w.telefono, '')
+                             FROM workers w WHERE w.cedula = users.cedula)
+                        ),
+                        email = COALESCE(
+                            NULLIF(email, ''),
+                            (SELECT w.correo
+                             FROM workers w
+                             WHERE w.cedula = users.cedula
+                               AND w.correo <> ''
+                               AND NOT EXISTS (
+                                   SELECT 1 FROM users other
+                                   WHERE lower(other.email) = lower(w.correo)
+                                     AND other.id <> users.id
+                               ))
+                        ),
+                        eps = COALESCE(
+                            NULLIF(eps, ''),
+                            (SELECT NULLIF(w.eps, '')
+                             FROM workers w WHERE w.cedula = users.cedula)
+                        ),
+                        entidad_pension = COALESCE(
+                            NULLIF(entidad_pension, ''),
+                            (SELECT NULLIF(w.entidad_pension, '')
+                             FROM workers w WHERE w.cedula = users.cedula)
+                        ),
+                        entidad_cesantias = COALESCE(
+                            NULLIF(entidad_cesantias, ''),
+                            (SELECT NULLIF(w.entidad_cesantias, '')
+                             FROM workers w WHERE w.cedula = users.cedula)
+                        ),
+                        active = CASE
+                            WHEN (SELECT w.estado FROM workers w
+                                  WHERE w.cedula = users.cedula) = 'inactivo'
+                            THEN 0 ELSE active
+                        END
+                    WHERE EXISTS (
+                        SELECT 1 FROM workers w WHERE w.cedula = users.cedula
+                    )
+                    """
+                )
+                if "workers_legacy" not in table_names:
+                    connection.execute(
+                        "ALTER TABLE workers RENAME TO workers_legacy"
+                    )
 
             connection.executescript(
                 """
@@ -328,6 +611,16 @@ def init_sqlite_db() -> None:
                 hr_reviewer_id INTEGER REFERENCES users(id),
                 hr_reviewed_at TEXT,
                 hr_note TEXT,
+                review_stage TEXT NOT NULL DEFAULT 'th_initial'
+                    CHECK (review_stage IN ('th_initial', 'manager', 'th_final')),
+                assigned_manager_id INTEGER REFERENCES users(id),
+                th_previewer_id INTEGER REFERENCES users(id),
+                th_preapproved_at TEXT,
+                th_preapproval_note TEXT,
+                manager_reviewer_id INTEGER REFERENCES users(id),
+                manager_reviewed_at TEXT,
+                manager_decision TEXT,
+                manager_note TEXT,
                 payroll_processor_id INTEGER REFERENCES users(id),
                 payroll_processed_at TEXT,
                 payroll_note TEXT,
@@ -399,6 +692,50 @@ def init_sqlite_db() -> None:
                 ON employee_service_requests(employee_id, created_at);
             """
             )
+            permission_columns = {
+                row["name"]
+                for row in connection.execute(
+                    "PRAGMA table_info(permission_requests)"
+                ).fetchall()
+            }
+            if "hr_signature_name" not in permission_columns:
+                connection.execute(
+                    "ALTER TABLE permission_requests "
+                    "ADD COLUMN hr_signature_name TEXT"
+                )
+            permission_migrations = {
+                "review_stage": (
+                    "TEXT NOT NULL DEFAULT 'th_initial' "
+                    "CHECK (review_stage IN ('th_initial', 'manager', 'th_final'))"
+                ),
+                "assigned_manager_id": "INTEGER REFERENCES users(id)",
+                "th_previewer_id": "INTEGER REFERENCES users(id)",
+                "th_preapproved_at": "TEXT",
+                "th_preapproval_note": "TEXT",
+                "manager_reviewer_id": "INTEGER REFERENCES users(id)",
+                "manager_reviewed_at": "TEXT",
+                "manager_decision": "TEXT",
+                "manager_note": "TEXT",
+            }
+            for column, definition in permission_migrations.items():
+                if column not in permission_columns:
+                    connection.execute(
+                        f"ALTER TABLE permission_requests "
+                        f"ADD COLUMN {column} {definition}"
+                    )
+            connection.execute(
+                """
+                INSERT OR IGNORE INTO user_module_permissions (user_id, module)
+                SELECT id,
+                    CASE role
+                        WHEN 'th' THEN 'th'
+                        WHEN 'payroll' THEN 'payroll'
+                        WHEN 'admin' THEN 'admin'
+                        ELSE 'employee'
+                    END
+                FROM users
+                """
+            )
             foreign_key_errors = connection.execute(
                 "PRAGMA foreign_key_check"
             ).fetchall()
@@ -414,7 +751,7 @@ def get_user_by_id(user_id: int) -> sqlite3.Row | None:
     with connection_scope() as connection:
         return connection.execute(
             """
-            SELECT id, cedula, nombre, role, area, password_hash, active,
+            SELECT id, cedula, nombre, role, area, email, password_hash, active,
                    must_change_password
             FROM users
             WHERE id = ?
@@ -427,13 +764,88 @@ def get_user_by_cedula(cedula: str) -> sqlite3.Row | None:
     with connection_scope() as connection:
         return connection.execute(
             """
-            SELECT id, cedula, nombre, role, area, password_hash, active,
+            SELECT id, cedula, nombre, role, area, email, password_hash, active,
                    must_change_password
             FROM users
             WHERE cedula = ?
             """,
             (cedula,),
         ).fetchone()
+
+
+def get_user_by_login(identifier: str) -> sqlite3.Row | None:
+    with connection_scope() as connection:
+        return connection.execute(
+            """
+            SELECT id, cedula, nombre, role, area, email, password_hash, active,
+                   must_change_password
+            FROM users
+            WHERE cedula = ? OR lower(email) = lower(?)
+            """,
+            (identifier, identifier),
+        ).fetchone()
+
+
+def update_user_email(user_id: int, email: str) -> None:
+    with connection_scope() as connection:
+        connection.execute(
+            "UPDATE users SET email = ? WHERE id = ?",
+            (email, user_id),
+        )
+
+
+def get_user_modules(user_id: int) -> list[str]:
+    with connection_scope() as connection:
+        rows = connection.execute(
+            """
+            SELECT module
+            FROM user_module_permissions
+            WHERE user_id = ?
+            ORDER BY module
+            """,
+            (user_id,),
+        ).fetchall()
+    return [row["module"] for row in rows]
+
+
+def update_user_modules(user_id: int, modules: set[str]) -> None:
+    with connection_scope() as connection:
+        connection.execute(
+            "DELETE FROM user_module_permissions WHERE user_id = ?",
+            (user_id,),
+        )
+        connection.executemany(
+            """
+            INSERT INTO user_module_permissions (user_id, module)
+            VALUES (?, ?)
+            """,
+            [(user_id, module) for module in sorted(modules)],
+        )
+
+
+def get_area_manager_areas() -> dict[int, set[str]]:
+    with connection_scope() as connection:
+        rows = connection.execute(
+            "SELECT user_id, area FROM area_manager_areas"
+        ).fetchall()
+    areas_by_user: dict[int, set[str]] = {}
+    for row in rows:
+        areas_by_user.setdefault(row["user_id"], set()).add(row["area"])
+    return areas_by_user
+
+
+def update_area_manager_areas(user_id: int, areas: set[str]) -> None:
+    with connection_scope() as connection:
+        connection.execute(
+            "DELETE FROM area_manager_areas WHERE user_id = ?", (user_id,)
+        )
+        connection.executemany(
+            """
+            INSERT INTO area_manager_areas (user_id, area)
+            VALUES (?, ?)
+            """,
+            [(user_id, area) for area in sorted(areas)],
+        )
 
 
 def count_recent_failed_attempts(
@@ -485,13 +897,24 @@ def create_user(
     password_hash: str,
     area: str = "",
     must_change_password: bool = False,
+    modules: set[str] | None = None,
+    email: str | None = None,
+    cargo: str = "",
+    fecha_ingreso: str = "",
+    telefono: str = "",
+    eps: str = "",
+    entidad_pension: str = "",
+    entidad_cesantias: str = "",
+    active: bool = True,
 ) -> int:
     with connection_scope() as connection:
         cursor = connection.execute(
             """
             INSERT INTO users
-                (cedula, nombre, role, password_hash, area, must_change_password)
-            VALUES (?, ?, ?, ?, ?, ?)
+                (cedula, nombre, role, password_hash, active, area, must_change_password,
+                 email, cargo, fecha_ingreso, telefono, eps, entidad_pension,
+                 entidad_cesantias)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             RETURNING id
             """,
             (
@@ -499,22 +922,48 @@ def create_user(
                 nombre,
                 role,
                 password_hash,
+                int(active),
                 area,
                 int(must_change_password),
+                email,
+                cargo,
+                fecha_ingreso,
+                telefono,
+                eps,
+                entidad_pension,
+                entidad_cesantias,
             ),
         )
-        return int(cursor.fetchone()["id"])
+        user_id = int(cursor.fetchone()["id"])
+        if modules is None:
+            modules = {
+                {"th": "th", "payroll": "payroll", "admin": "admin"}.get(
+                    role, "employee"
+                )
+            }
+        connection.executemany(
+            """
+            INSERT INTO user_module_permissions (user_id, module)
+            VALUES (?, ?)
+            """,
+            [(user_id, module) for module in sorted(modules)],
+        )
+        return user_id
 
 
-def update_user_password(user_id: int, password_hash: str) -> None:
+def update_user_password(
+    user_id: int,
+    password_hash: str,
+    must_change_password: bool = False,
+) -> None:
     with connection_scope() as connection:
         connection.execute(
             """
             UPDATE users
-            SET password_hash = ?, must_change_password = 0
+            SET password_hash = ?, must_change_password = ?
             WHERE id = ?
             """,
-            (password_hash, user_id),
+            (password_hash, int(must_change_password), user_id),
         )
 
 

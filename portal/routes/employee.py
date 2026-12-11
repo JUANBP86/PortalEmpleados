@@ -101,7 +101,7 @@ def employee_permissions():
         "WHERE pr.employee_id = ?", (g.user["id"],)
     )
     return render_template(
-        "permisos_employee.html",
+        "employee/permisos.html",
         permission_requests=requests_for_employee,
         reasons=PERMISSION_REASONS,
     )
@@ -178,7 +178,7 @@ def employee_incapacities():
         "WHERE ir.employee_id = ?", (g.user["id"],)
     )
     return render_template(
-        "incapacidades_employee.html",
+        "employee/incapacidades.html",
         incapacity_requests=requests_for_employee,
     )
 
@@ -237,7 +237,7 @@ def employee_service_requests():
         "WHERE sr.employee_id = ?", (g.user["id"],)
     )
     return render_template(
-        "solicitudes_employee.html",
+        "employee/solicitudes.html",
         service_requests=requests_for_employee,
         months=(
             "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",

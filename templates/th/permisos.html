@@ -1,0 +1,249 @@
+{% extends "base.html" %}
+{% block title %}Gestión de permisos | Talento Humano{% endblock %}
+{% block content %}
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">FO-TH-20 · TALENTO HUMANO</p>
+        <h1>Gestión de permisos</h1>
+        <p class="muted">Apruebe o rechace solicitudes y registre la decisión sobre descuento salarial.</p>
+    </div>
+    <a class="button button-secondary" href="{{ url_for('home') }}">← Volver al inicio</a>
+</div>
+
+{% include "shared/_queue_filters.html" %}
+
+<section class="request-list permission-request-list" aria-label="Lista de solicitudes de permiso">
+    {% for item in permission_requests %}
+    <article class="request-card permission-request-card
+        {% if item['status'] == 'pending' %}card-pending
+        {% elif item['status'] == 'payroll_pending' %}card-payroll
+        {% elif item['status'] == 'rejected' %}card-rejected
+        {% else %}card-completed{% endif %}">
+
+        {# ── Header ── #}
+        <div class="permission-card-header">
+            <div class="permission-employee">
+                <h2>{{ item["employee_name"] }}</h2>
+                <p class="muted">
+                    C.C. {{ item["employee_cedula"] }}
+                    {% if item["employee_area"] %}&nbsp;·&nbsp;{{ item["employee_area"] }}{% endif %}
+                </p>
+            </div>
+            <span class="status-badge permission-status status-{{ item['status'] }}">
+                {% if item["status"] == "pending" and item["review_stage"] == "manager" %}Esperando al jefe del área
+                {% elif item["status"] == "pending" and item["review_stage"] == "th_final" %}Pendiente de aprobación final de TH
+                {% elif item["status"] == "pending" and item["id"] in production_request_ids %}Pendiente de preaprobación de TH
+                {% elif item["status"] == "pending" %}Pendiente de TH
+                {% elif item["status"] == "payroll_pending" %}Aprobado · Consolidado para Nómina
+                {% elif item["status"] == "rejected" %}Rechazado
+                {% else %}Procesado por Nómina{% endif %}
+            </span>
+        </div>
+
+        {# ── Barra de datos ── #}
+        <div class="permission-facts" aria-label="Resumen del permiso">
+            <span><strong>Fecha</strong>{{ item["requested_date"] | fecha }}</span>
+            <span><strong>Horario</strong>{{ item["start_time"] }}–{{ item["end_time"] }}</span>
+            <span><strong>Duración</strong>{{ "%.2f"|format(item["duration_hours"]) }} h</span>
+            <span><strong>Tipo</strong>{{ item["reason_type"] }}</span>
+            <span><strong>Descontable</strong>
+                {% if item["payroll_discount"] is none %}Sin decisión
+                {% elif item["payroll_discount"] %}<span class="discount-yes">Sí</span>
+                {% else %}<span class="discount-no">No</span>{% endif %}
+            </span>
+        </div>
+
+        {# ── Motivo ── #}
+        <p class="permission-reason">
+            <strong>Motivo</strong>
+            {{ item["reason_detail"] }}
+        </p>
+
+        {# ── Soporte médico ── #}
+        {% if item["support_path"] %}
+        <div class="permission-support-row">
+            <a class="button button-secondary support-download"
+               href="{{ url_for('permission_support', request_id=item['id']) }}">
+                ↓ Ver soporte médico
+            </a>
+        </div>
+        {% endif %}
+
+        {# ── Observación de TH ── #}
+        {% if item["hr_note"] %}
+        <div class="permission-review-note">
+            <strong>Observación de Talento Humano</strong>
+            <p>{{ item["hr_note"] }}</p>
+        </div>
+        {% endif %}
+
+        {# ── Acordeón de revisión ── #}
+        {% if item["status"] == "pending" and item["review_stage"] == "manager" %}
+        <div class="permission-review-note">
+            <strong>Enviado al jefe del área</strong>
+            <p>{{ item["assigned_manager_name"] or "Jefe asignado" }} está revisando esta solicitud.</p>
+            {% if item["th_preapproval_note"] %}
+            <p>Preaprobación de TH: {{ item["th_preapproval_note"] }}</p>
+            {% endif %}
+        </div>
+        {% if manager_options_by_request[item["id"]] %}
+        <details class="permission-review">
+            <summary>Reasignar a otro jefe</summary>
+            <form method="post"
+                  action="{{ url_for('preapprove_permission', request_id=item['id']) }}"
+                  class="decision-form permission-preapproval-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <label for="reassign-manager-{{ item['id'] }}">Jefe inmediato del área
+                    <select id="reassign-manager-{{ item['id'] }}" name="manager_id" required>
+                        {% for manager in manager_options_by_request[item['id']] %}
+                        <option value="{{ manager['id'] }}"
+                                {% if manager['id'] == item['assigned_manager_id'] %}selected{% endif %}>
+                            {{ manager["nombre"] }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label for="reassign-note-{{ item['id'] }}">Observación (opcional)
+                    <input id="reassign-note-{{ item['id'] }}" name="note" maxlength="1000"
+                           value="{{ item['th_preapproval_note'] or '' }}">
+                </label>
+                <button class="button button-secondary" type="submit">Reasignar</button>
+            </form>
+        </details>
+        {% endif %}
+        {% elif item["status"] == "pending" and item["id"] in production_request_ids and item["review_stage"] == "th_initial" %}
+        <details class="permission-review" open>
+            <summary>
+                Preaprobar y remitir al jefe
+                <span class="review-hint">La decisión final vuelve a TH</span>
+            </summary>
+            <form method="post"
+                  action="{{ url_for('preapprove_permission', request_id=item['id']) }}"
+                  class="decision-form permission-preapproval-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <label for="manager-{{ item['id'] }}">Jefe inmediato del área
+                    <select id="manager-{{ item['id'] }}" name="manager_id" required>
+                        <option value="">Seleccione un jefe</option>
+                        {% for manager in manager_options_by_request[item['id']] %}
+                        <option value="{{ manager['id'] }}">{{ manager["nombre"] }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label for="preapproval-note-{{ item['id'] }}">Observación de preaprobación (opcional)
+                    <input id="preapproval-note-{{ item['id'] }}" name="note" maxlength="1000">
+                </label>
+                {% if manager_options_by_request[item['id']] %}
+                <button class="button button-primary" type="submit">Enviar al jefe del área</button>
+                {% else %}
+                <p class="notice notice-error" role="alert">
+                    No hay jefes activos asignados a esta área. Solicite al administrador configurarlos.
+                </p>
+                {% endif %}
+            </form>
+        </details>
+        {% elif item["status"] == "pending" %}
+        {% if item["review_stage"] == "th_final" %}
+        <div class="permission-review-note">
+            <strong>Decisión del jefe del área:</strong>
+            {{ "Aprobó" if item["manager_decision"] == "approve" else "No aprobó" }}
+            · {{ item["manager_reviewer_name"] or item["assigned_manager_name"] or "Jefe del área" }}
+            {% if item["manager_note"] %}<p>{{ item["manager_note"] }}</p>{% endif %}
+            {% if item["th_preapproval_note"] %}
+            <p>Preaprobación de TH: {{ item["th_preapproval_note"] }}</p>
+            {% endif %}
+        </div>
+        {% endif %}
+        <details class="permission-review">
+            <summary>
+                {% if item["review_stage"] == "th_final" %}Tomar decisión final de TH
+                {% else %}Revisar solicitud{% endif %}
+                <span class="review-hint">Aprobar o rechazar</span>
+            </summary>
+            <div class="decision-grid permission-review">
+                <form method="post"
+                      action="{{ url_for('review_permission', request_id=item['id']) }}"
+                      class="decision-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <p class="decision-form-label">✓ Aprobar permiso</p>
+                    <label for="discount-{{ item['id'] }}">¿Descontable del salario?
+                        <select id="discount-{{ item['id'] }}" name="payroll_discount" required>
+                            <option value="">Seleccione</option>
+                            <option value="yes">Sí</option>
+                            <option value="no">No</option>
+                        </select>
+                    </label>
+                    <label for="approve-note-{{ item['id'] }}">Observación (opcional)
+                        <input id="approve-note-{{ item['id'] }}" name="note" maxlength="1000"
+                               placeholder="Ej.: Se aprueba por incapacidad médica">
+                    </label>
+                    <div class="permission-signature">
+                        <strong>Firma electrónica:</strong>
+                        {{ current_user["nombre"] | nombre_firma }}
+                        <input type="hidden" name="hr_signature_name"
+                               value="{{ current_user['nombre'] | nombre_firma }}">
+                    </div>
+                    <label class="confirmation-label">
+                        <input name="hr_signature_confirmation" type="checkbox" value="yes" required>
+                        Firmo electrónicamente esta aprobación y confirmo que corresponde a Talento Humano.
+                    </label>
+                    <button class="button button-primary" name="decision" value="approve" type="submit">
+                        ✓ Aprobar y enviar a Nómina
+                    </button>
+                </form>
+                <form method="post"
+                      action="{{ url_for('review_permission', request_id=item['id']) }}"
+                      class="decision-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <p class="decision-form-label">✕ Rechazar permiso</p>
+                    <label for="reject-note-{{ item['id'] }}">Motivo del rechazo
+                        <input id="reject-note-{{ item['id'] }}" name="note" maxlength="1000"
+                               required placeholder="Ej.: No se presentó documentación suficiente">
+                    </label>
+                    <div class="permission-signature">
+                        <strong>Firma electrónica:</strong>
+                        {{ current_user["nombre"] | nombre_firma }}
+                        <input type="hidden" name="hr_signature_name"
+                               value="{{ current_user['nombre'] | nombre_firma }}">
+                    </div>
+                    <label class="confirmation-label">
+                        <input name="hr_signature_confirmation" type="checkbox" value="yes" required>
+                        Firmo electrónicamente este rechazo y confirmo que corresponde a Talento Humano.
+                    </label>
+                    <button class="button button-danger" name="decision" value="reject" type="submit">
+                        ✕ Rechazar solicitud
+                    </button>
+                </form>
+            </div>
+        </details>
+        {% else %}
+        {% if item["manager_reviewed_at"] %}
+        <p class="permission-processed-by">
+            Decisión del jefe del área:
+            <strong>{{ "Aprobó" if item["manager_decision"] == "approve" else "Rechazó" }}</strong>
+            · {{ item["manager_reviewer_name"] or item["assigned_manager_name"] or "—" }}
+            {% if item["manager_note"] %}&nbsp;·&nbsp; {{ item["manager_note"] }}{% endif %}
+        </p>
+        {% endif %}
+        {% if item["hr_reviewed_at"] %}
+        <p class="permission-processed-by">
+            Decisión final de TH: <strong>{{ item["reviewer_name"] or "—" }}</strong>
+            {% if item["hr_signature_name"] %}
+            &nbsp;·&nbsp; Firmado por: <strong>{{ item["hr_signature_name"] }}</strong>
+            {% endif %}
+        </p>
+        {% endif %}
+        {% if item["payroll_processor_id"] %}
+        <p class="permission-processed-by">
+            Procesó Nómina: <strong>{{ item["processor_name"] }}</strong>
+        </p>
+        {% endif %}
+        {% endif %}
+
+    </article>
+    {% else %}
+    <div class="admin-link">
+        <p class="muted empty-state-message">No hay solicitudes para los filtros seleccionados.</p>
+    </div>
+    {% endfor %}
+</section>
+{% endblock %}

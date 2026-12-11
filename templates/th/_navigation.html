@@ -1,0 +1,41 @@
+{% macro th_navigation() %}
+<nav class="th-sidebar-nav" aria-label="Navegación de Talento Humano">
+    {% if g.active_module == "th" %}
+    <p class="th-nav-category">Operación</p>
+    <a class="th-nav-link{% if request.endpoint == 'home' %} is-active{% endif %}"
+       href="{{ url_for('home') }}">
+        <span class="th-nav-icon" aria-hidden="true">⌂</span>Inicio
+    </a>
+    <a class="th-nav-link{% if request.endpoint == 'hr_permissions' %} is-active{% endif %}"
+       href="{{ url_for('hr_permissions') }}">
+        <span class="th-nav-icon" aria-hidden="true">▤</span>Permisos
+    </a>
+    <a class="th-nav-link{% if request.endpoint == 'hr_incapacities' %} is-active{% endif %}"
+       href="{{ url_for('hr_incapacities') }}">
+        <span class="th-nav-icon" aria-hidden="true">＋</span>Incapacidades
+    </a>
+    <a class="th-nav-link{% if request.endpoint == 'hr_employee_service_requests' %} is-active{% endif %}"
+       href="{{ url_for('hr_employee_service_requests') }}">
+        <span class="th-nav-icon" aria-hidden="true">▧</span>Certificaciones
+    </a>
+    {% endif %}
+
+    <p class="th-nav-category th-nav-category-spaced">Personal</p>
+    {% if g.active_module == "th" %}
+    <a class="th-nav-link{% if request.endpoint in ['workers_index', 'workers_create', 'workers_edit'] %} is-active{% endif %}"
+       href="{{ url_for('workers_index') }}">
+        <span class="th-nav-icon" aria-hidden="true">♙</span>Trabajadores
+    </a>
+    {% endif %}
+    <a class="th-nav-link{% if request.endpoint == 'th_wellbeing' %} is-active{% endif %}"
+       href="{{ url_for('th_wellbeing') }}">
+        <span class="th-nav-icon" aria-hidden="true">♡</span>Bienestar
+    </a>
+    {% if g.active_module == "th" %}
+    <a class="th-nav-link{% if request.endpoint == 'hr_reports' %} is-active{% endif %}"
+       href="{{ url_for('hr_reports') }}">
+        <span class="th-nav-icon" aria-hidden="true">▥</span>Reportes
+    </a>
+    {% endif %}
+</nav>
+{% endmacro %}

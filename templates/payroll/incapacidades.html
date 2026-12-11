@@ -10,7 +10,7 @@
     <a class="button button-secondary" href="{{ url_for('home') }}">← Volver al inicio</a>
 </div>
 
-{% include "_queue_filters.html" %}
+{% include "shared/_queue_filters.html" %}
 
 <section class="request-list permission-request-list" aria-label="Incapacidades pendientes de nómina">
     {% for item in incapacity_requests %}
@@ -79,7 +79,7 @@
     </article>
     {% else %}
     <div class="admin-link">
-        <p class="muted" style="margin:0;">No hay incapacidades pendientes de procesamiento.</p>
+        <p class="muted empty-state-message">No hay incapacidades pendientes de procesamiento.</p>
     </div>
     {% endfor %}
 </section>

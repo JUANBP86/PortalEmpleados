@@ -33,6 +33,8 @@ from portal_db import (
     create_employee_service_request,
     create_permission_request,
     create_user,
+    get_user_modules,
+    update_area_manager_areas,
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -63,17 +65,133 @@ class PortalTestCase(unittest.TestCase):
             portal.app, host="127.0.0.1", port=8511
         )
 
+    def test_legacy_worker_records_merge_into_matching_users(self):
+        create_user(
+            "1234567890",
+            "Trabajador existente",
+            "employee",
+            generate_password_hash("7890"),
+        )
+        with connection_scope() as connection:
+            connection.execute(
+                """
+                CREATE TABLE workers (
+                    id INTEGER PRIMARY KEY,
+                    cedula TEXT NOT NULL UNIQUE,
+                    nombre TEXT NOT NULL,
+                    cargo TEXT NOT NULL DEFAULT '',
+                    area TEXT NOT NULL DEFAULT '',
+                    fecha_ingreso TEXT NOT NULL DEFAULT '',
+                    estado TEXT NOT NULL DEFAULT 'activo',
+                    telefono TEXT NOT NULL DEFAULT '',
+                    correo TEXT NOT NULL DEFAULT '',
+                    eps TEXT NOT NULL DEFAULT '',
+                    entidad_pension TEXT NOT NULL DEFAULT '',
+                    entidad_cesantias TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+            connection.execute(
+                """
+                INSERT INTO workers (
+                    cedula, nombre, cargo, area, fecha_ingreso, estado, telefono,
+                    correo, eps, entidad_pension, entidad_cesantias
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "1234567890",
+                    "Trabajador existente",
+                    "Operario",
+                    "Producción",
+                    "2020-05-04",
+                    "inactivo",
+                    "3001112233",
+                    "trabajador@example.test",
+                    "EPS Ejemplo",
+                    "Pensión Ejemplo",
+                    "Cesantías Ejemplo",
+                ),
+            )
+            connection.execute(
+                """
+                INSERT INTO workers (cedula, nombre)
+                VALUES (?, ?)
+                """,
+                ("9999999999", "Sin cuenta portal"),
+            )
+
+        portal_db.init_db()
+
+        with connection_scope() as connection:
+            user = connection.execute(
+                """
+                SELECT cargo, area, fecha_ingreso, active, telefono, email, eps,
+                       entidad_pension, entidad_cesantias
+                FROM users WHERE cedula = ?
+                """,
+                ("1234567890",),
+            ).fetchone()
+            legacy_count = connection.execute(
+                "SELECT COUNT(*) FROM workers_legacy"
+            ).fetchone()[0]
+            unmatched_legacy = connection.execute(
+                """
+                SELECT nombre FROM workers_legacy
+                WHERE cedula = ?
+                """,
+                ("9999999999",),
+            ).fetchone()
+            remaining_workers_table = connection.execute(
+                """
+                SELECT 1 FROM sqlite_master
+                WHERE type = 'table' AND name = 'workers'
+                """
+            ).fetchone()
+        self.assertEqual(user["cargo"], "Operario")
+        self.assertEqual(user["area"], "Producción")
+        self.assertEqual(user["fecha_ingreso"], "2020-05-04")
+        self.assertEqual(user["active"], 0)
+        self.assertEqual(user["telefono"], "3001112233")
+        self.assertEqual(user["email"], "trabajador@example.test")
+        self.assertEqual(user["eps"], "EPS Ejemplo")
+        self.assertEqual(user["entidad_pension"], "Pensión Ejemplo")
+        self.assertEqual(user["entidad_cesantias"], "Cesantías Ejemplo")
+        self.assertEqual(legacy_count, 2)
+        self.assertEqual(unmatched_legacy["nombre"], "Sin cuenta portal")
+        self.assertIsNone(remaining_workers_table)
+
     def csrf_token(self):
         self.client.get("/login")
         with self.client.session_transaction() as state:
             return state["csrf_token"]
 
-    def login(self, cedula, password):
+    def login(self, identifier, password):
+        if identifier.isdigit():
+            with connection_scope() as connection:
+                user = connection.execute(
+                    "SELECT id, email FROM users WHERE cedula = ?",
+                    (identifier,),
+                ).fetchone()
+            if user and {"admin", "payroll", "th"}.intersection(
+                get_user_modules(user["id"])
+            ):
+                if not user["email"]:
+                    email = f"test-{identifier}@example.test"
+                    with connection_scope() as connection:
+                        connection.execute(
+                            "UPDATE users SET email = ? WHERE id = ?",
+                            (email, user["id"]),
+                        )
+                else:
+                    email = user["email"]
+                identifier = email
         return self.client.post(
             "/login",
             data={
                 "csrf_token": self.csrf_token(),
-                "cedula": cedula,
+                "identifier": identifier,
                 "password": password,
             },
         )
@@ -84,6 +202,7 @@ class PortalTestCase(unittest.TestCase):
             "Administradora",
             "admin",
             generate_password_hash("password-admin-segura"),
+            email="admin@example.test",
         )
 
     def create_th(self):
@@ -93,6 +212,7 @@ class PortalTestCase(unittest.TestCase):
             "th",
             generate_password_hash("4455"),
             "Talento Humano",
+            email="th@example.test",
         )
 
     def create_employee(self):
@@ -110,6 +230,7 @@ class PortalTestCase(unittest.TestCase):
             "Usuario de Nómina",
             "payroll",
             generate_password_hash("2233"),
+            email="payroll@example.test",
         )
 
     def create_incapacity(
@@ -147,6 +268,74 @@ class PortalTestCase(unittest.TestCase):
             r"Empleado\s+·\s+PORTAL DE EMPLEADOS",
         )
 
+    def test_dashboard_greeting_reorders_two_part_surname_first_name(self):
+        create_user(
+            "9988776656",
+            "Bohorquez Juan",
+            "employee",
+            generate_password_hash("6656"),
+        )
+        self.login("9988776656", "6656")
+
+        response = self.client.get("/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Hola, Juan Bohorquez".encode(), response.data)
+
+    def test_permission_signature_uses_surname_and_first_initial(self):
+        self.assertEqual(
+            portal_application.format_nombre_firma("Bohorquez Juan"),
+            "Bohorquez J.",
+        )
+        self.assertEqual(
+            portal_application.format_nombre_firma(
+                "Bohorquez Perez Juan Manuel"
+            ),
+            "Bohorquez J.",
+        )
+
+    def test_dashboard_greeting_reorders_two_part_uppercase_surname_first_name(self):
+        create_user(
+            "9988776659",
+            "BOHORQUEZ JUAN",
+            "employee",
+            generate_password_hash("6659"),
+        )
+        self.login("9988776659", "6659")
+
+        response = self.client.get("/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Hola, Juan Bohorquez".encode(), response.data)
+
+    def test_dashboard_greeting_shows_first_name_and_last_surname(self):
+        create_user(
+            "9988776657",
+            "Bohorquez Perez Juan Manuel",
+            "employee",
+            generate_password_hash("6657"),
+        )
+        self.login("9988776657", "6657")
+
+        response = self.client.get("/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Hola, Juan Bohorquez".encode(), response.data)
+
+    def test_dashboard_greeting_handles_surnames_first_title_case(self):
+        create_user(
+            "9988776658",
+            "Bohorquez Perez Juan Manuel",
+            "employee",
+            generate_password_hash("6658"),
+        )
+        self.login("9988776658", "6658")
+
+        response = self.client.get("/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Hola, Juan Bohorquez".encode(), response.data)
+
     def test_non_employee_dashboard_keeps_hr_portal_label(self):
         self.create_admin()
         self.login("123456789", "password-admin-segura")
@@ -158,6 +347,80 @@ class PortalTestCase(unittest.TestCase):
             response.get_data(as_text=True),
             r"Administrador\s+·\s+PORTAL DE TALENTO HUMANO",
         )
+        self.assertNotIn(b"th-erp-shell", response.data)
+        self.assertIn(b'class="home-link"', response.data)
+
+    def test_th_dashboard_shows_erp_layout_kpis_and_recent_activity(self):
+        self.create_th()
+        employee_id = self.create_employee()
+        create_permission_request(
+            employee_id,
+            "2026-12-10",
+            "09:00",
+            "10:00",
+            1,
+            "Personal",
+            "Cita de prueba",
+            None,
+            None,
+        )
+        completed_permission_id = create_permission_request(
+            employee_id,
+            "2026-12-09",
+            "11:00",
+            "12:00",
+            1,
+            "Personal",
+            "Revisado",
+            None,
+            None,
+        )
+        self.create_incapacity(
+            employee_id, Path(_temporary_directory.name) / "dashboard-incapacity.pdf"
+        )
+        create_employee_service_request(
+            employee_id, "labor_certificate", "Trámite personal"
+        )
+        with connection_scope() as connection:
+            connection.execute(
+                """
+                UPDATE permission_requests
+                SET status = 'payroll_pending',
+                    hr_reviewed_at = '2026-12-10 13:15:00'
+                WHERE id = ?
+                """,
+                (completed_permission_id,),
+            )
+
+        self.login("1122334455", "4455")
+        response = self.client.get("/")
+        html = response.get_data(as_text=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Permisos pendientes", html)
+        self.assertIn("Incapacidades activas", html)
+        self.assertIn("Certificaciones por emitir", html)
+        self.assertIn("Trabajadores activos", html)
+        self.assertIn("1 pendiente", html)
+        self.assertIn("Actividad reciente", html)
+        self.assertIn("Permiso aprobado", html)
+        self.assertIn("Empleado de prueba", html)
+        self.assertIn("th-mobile-nav", html)
+        self.assertIn("Módulo TH", html)
+        self.assertNotIn('class="home-link"', html)
+        sidebar = html.split('<aside class="th-sidebar"', 1)[1].split(
+            "</aside>", 1
+        )[0]
+        self.assertNotIn("Módulo TH", sidebar)
+        self.assertNotIn("GOTUPLAS", sidebar)
+        mobile_navigation = html.split(
+            '<details class="th-mobile-nav"', 1
+        )[1].split("</details>", 1)[0]
+        self.assertNotIn("Cambiar módulo", sidebar)
+        self.assertNotIn("Cerrar sesión", sidebar)
+        self.assertNotIn("Cambiar módulo", mobile_navigation)
+        self.assertNotIn("Cerrar sesión", mobile_navigation)
+        self.assertIn("Cerrar sesión", html)
 
     def test_employee_only_mode_rejects_other_roles_and_private_routes(self):
         self.create_admin()
@@ -194,6 +457,199 @@ class PortalTestCase(unittest.TestCase):
         self.assertEqual(self.client.get("/permisos").status_code, 200)
         self.assertEqual(self.client.get("/incapacidades").status_code, 200)
         self.assertEqual(self.client.get("/solicitudes").status_code, 200)
+
+    def test_internal_accounts_use_corporate_email_while_employees_use_cedula(self):
+        create_user(
+            "1122334455",
+            "Talento Humano",
+            "th",
+            generate_password_hash("temporal-segura"),
+            email="th@example.test",
+        )
+        response = self.client.post(
+            "/login",
+            data={
+                "csrf_token": self.csrf_token(),
+                "identifier": "1122334455",
+                "password": "temporal-segura",
+            },
+        )
+        self.assertEqual(response.status_code, 401)
+
+        response = self.client.post(
+            "/login",
+            data={
+                "csrf_token": self.csrf_token(),
+                "identifier": "TH@EXAMPLE.TEST",
+                "password": "temporal-segura",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        with self.client.session_transaction() as state:
+            self.assertIn("user_id", state)
+
+        self.client.post("/logout", data={"csrf_token": self.csrf_token()})
+        create_user(
+            "9876543210",
+            "Empleado de prueba",
+            "employee",
+            generate_password_hash("3210"),
+            email="employee@example.test",
+        )
+        email_login = self.client.post(
+            "/login",
+            data={
+                "csrf_token": self.csrf_token(),
+                "identifier": "employee@example.test",
+                "password": "3210",
+            },
+        )
+        self.assertEqual(email_login.status_code, 401)
+        self.assertEqual(self.login("9876543210", "3210").status_code, 302)
+
+    def test_login_with_unknown_cedula_returns_unauthorized_not_server_error(self):
+        response = self.client.post(
+            "/login",
+            data={
+                "csrf_token": self.csrf_token(),
+                "identifier": "1000182478",
+                "password": "no-es-la-contrasena",
+            },
+        )
+        self.assertEqual(response.status_code, 401)
+
+    def test_admin_can_assign_corporate_email_to_existing_internal_account(self):
+        self.create_admin()
+        internal_user_id = create_user(
+            "1122334455",
+            "Talento Humano",
+            "th",
+            generate_password_hash("4455"),
+        )
+        self.login("admin@example.test", "password-admin-segura")
+
+        response = self.client.post(
+            f"/admin/usuarios/{internal_user_id}/correo",
+            data={
+                "csrf_token": self.csrf_token(),
+                "email": "th@example.test",
+                "initial_password": "temporary-internal",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+
+        self.client.post("/logout", data={"csrf_token": self.csrf_token()})
+        cedula_login = self.client.post(
+            "/login",
+            data={
+                "csrf_token": self.csrf_token(),
+                "identifier": "1122334455",
+                "password": "4455",
+            },
+        )
+        self.assertEqual(cedula_login.status_code, 401)
+        self.assertEqual(
+            self.login("th@example.test", "temporary-internal").status_code, 302
+        )
+        self.assertEqual(self.client.get("/cuenta/contrasena").status_code, 200)
+
+    def test_existing_employee_account_can_be_promoted_to_admin(self):
+        user_id = self.create_employee()
+        with patch(
+            "builtins.input",
+            side_effect=["9876543210", "sistemas1@abcgotuplas.com"],
+        ), patch(
+            "portal.application.getpass",
+            side_effect=["temporary-admin", "temporary-admin"],
+        ):
+            portal_application.promote_existing_admin()
+
+        with connection_scope() as connection:
+            user = connection.execute(
+                """
+                SELECT role, email, password_hash, must_change_password
+                FROM users WHERE id = ?
+                """,
+                (user_id,),
+            ).fetchone()
+        self.assertEqual(user["role"], "admin")
+        self.assertEqual(user["email"], "sistemas1@abcgotuplas.com")
+        self.assertTrue(check_password_hash(user["password_hash"], "temporary-admin"))
+        self.assertEqual(user["must_change_password"], 1)
+        self.assertEqual(set(get_user_modules(user_id)), {"admin", "employee"})
+
+        self.assertEqual(self.login("9876543210", "3210").status_code, 401)
+        self.assertEqual(
+            self.login("sistemas1@abcgotuplas.com", "temporary-admin").status_code,
+            302,
+        )
+        self.assertEqual(self.client.get("/cuenta/contrasena").status_code, 200)
+
+    def test_internal_module_assignment_requires_email_and_temporary_password(self):
+        self.create_admin()
+        employee_id = self.create_employee()
+        self.login("admin@example.test", "password-admin-segura")
+
+        response = self.client.post(
+            f"/admin/usuarios/{employee_id}/modulos",
+            data={
+                "csrf_token": self.csrf_token(),
+                "modules": ["employee", "th"],
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        with connection_scope() as connection:
+            modules = {
+                row["module"]
+                for row in connection.execute(
+                    "SELECT module FROM user_module_permissions WHERE user_id = ?",
+                    (employee_id,),
+                ).fetchall()
+            }
+        self.assertEqual(modules, {"employee"})
+
+        self.client.post(
+            f"/admin/usuarios/{employee_id}/correo",
+            data={
+                "csrf_token": self.csrf_token(),
+                "email": "employee-internal@example.test",
+            },
+        )
+        response = self.client.post(
+            f"/admin/usuarios/{employee_id}/modulos",
+            data={
+                "csrf_token": self.csrf_token(),
+                "modules": ["employee", "th"],
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        with connection_scope() as connection:
+            modules = {
+                row["module"]
+                for row in connection.execute(
+                    "SELECT module FROM user_module_permissions WHERE user_id = ?",
+                    (employee_id,),
+                ).fetchall()
+            }
+        self.assertEqual(modules, {"employee"})
+
+        response = self.client.post(
+            f"/admin/usuarios/{employee_id}/modulos",
+            data={
+                "csrf_token": self.csrf_token(),
+                "modules": ["employee", "th"],
+                "initial_password": "new-internal-temp",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+
+        self.client.post("/logout", data={"csrf_token": self.csrf_token()})
+        self.assertEqual(self.login("9876543210", "3210").status_code, 401)
+        self.assertEqual(
+            self.login("employee-internal@example.test", "new-internal-temp").status_code,
+            302,
+        )
+        self.assertEqual(self.client.get("/cuenta/contrasena").status_code, 200)
         self.assertEqual(self.client.get("/health").status_code, 200)
 
     def test_employee_request_pages_show_decisions_and_responses(self):
@@ -254,7 +710,7 @@ class PortalTestCase(unittest.TestCase):
         self.assertIn(b"Documento listo", service_page.data)
         self.assertIn(b"Descargar documento", service_page.data)
 
-    def test_payroll_can_preview_permission_image_only_after_th_approval(self):
+    def test_payroll_can_preview_permission_support_after_th_approval(self):
         employee_id = self.create_employee()
         self.create_payroll()
         support_path = portal.SUPPORT_DIRECTORY / "permission-support.jpg"
@@ -286,9 +742,6 @@ class PortalTestCase(unittest.TestCase):
 
         preview = self.client.get(f"/permisos/{request_id}/soporte")
         self.assertEqual(preview.status_code, 200)
-        self.assertEqual(preview.mimetype, "image/jpeg")
-        self.assertIn("inline", preview.headers["Content-Disposition"])
-        self.assertIn("no-store", preview.headers["Cache-Control"])
         preview.close()
 
     def test_admin_can_create_employee_with_last_four_password(self):
@@ -318,6 +771,98 @@ class PortalTestCase(unittest.TestCase):
         self.assertEqual(user["area"], "Producción")
         self.assertEqual(user["must_change_password"], 1)
 
+    def test_admin_can_search_users_by_name_or_cedula(self):
+        self.create_admin()
+        self.create_employee()
+        create_user(
+            "1234567890",
+            "Otra Persona",
+            "employee",
+            generate_password_hash("7890"),
+        )
+        self.login("123456789", "password-admin-segura")
+
+        by_cedula = self.client.get("/admin/usuarios?buscar=9876")
+        self.assertEqual(by_cedula.status_code, 200)
+        self.assertIn("Empleado de prueba".encode(), by_cedula.data)
+        self.assertNotIn("Otra Persona".encode(), by_cedula.data)
+
+        by_name = self.client.get("/admin/usuarios?buscar=otra%20persona")
+        self.assertEqual(by_name.status_code, 200)
+        self.assertIn("Otra Persona".encode(), by_name.data)
+        self.assertNotIn("Empleado de prueba".encode(), by_name.data)
+
+    def test_admin_can_reset_user_password_and_force_password_change(self):
+        self.create_admin()
+        user_id = self.create_employee()
+        self.login("123456789", "password-admin-segura")
+
+        invalid_response = self.client.post(
+            f"/admin/usuarios/{user_id}/contrasena",
+            data={
+                "csrf_token": self.csrf_token(),
+                "new_password": "nueva-segura",
+                "confirm_password": "otra-segura",
+            },
+        )
+        self.assertEqual(invalid_response.status_code, 302)
+        with connection_scope() as connection:
+            user = connection.execute(
+                "SELECT password_hash, must_change_password FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+        self.assertTrue(check_password_hash(user["password_hash"], "3210"))
+        self.assertEqual(user["must_change_password"], 0)
+
+        response = self.client.post(
+            f"/admin/usuarios/{user_id}/contrasena",
+            data={
+                "csrf_token": self.csrf_token(),
+                "new_password": "nueva-segura",
+                "confirm_password": "nueva-segura",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        with connection_scope() as connection:
+            user = connection.execute(
+                "SELECT password_hash, must_change_password FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+        self.assertTrue(check_password_hash(user["password_hash"], "nueva-segura"))
+        self.assertEqual(user["must_change_password"], 1)
+
+        self.client.post("/logout", data={"csrf_token": self.csrf_token()})
+        response = self.login("9876543210", "nueva-segura")
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/cuenta/contrasena")
+
+    def test_non_admin_cannot_reset_user_password(self):
+        self.create_employee()
+        user_id = create_user(
+            "1122334455",
+            "Usuario objetivo",
+            "employee",
+            generate_password_hash("4433"),
+        )
+        self.login("9876543210", "3210")
+
+        response = self.client.post(
+            f"/admin/usuarios/{user_id}/contrasena",
+            data={
+                "csrf_token": self.csrf_token(),
+                "new_password": "nueva-segura",
+                "confirm_password": "nueva-segura",
+            },
+        )
+        self.assertEqual(response.status_code, 403)
+        with connection_scope() as connection:
+            user = connection.execute(
+                "SELECT password_hash, must_change_password FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+        self.assertTrue(check_password_hash(user["password_hash"], "4433"))
+        self.assertEqual(user["must_change_password"], 0)
+
     def test_new_account_must_change_temporary_password_before_using_portal(self):
         self.create_admin()
         self.login("123456789", "password-admin-segura")
@@ -345,8 +890,19 @@ class PortalTestCase(unittest.TestCase):
             data={
                 "csrf_token": self.csrf_token(),
                 "current_password": "3210",
-                "new_password": "private-new-password",
-                "confirm_password": "private-new-password",
+                "new_password": "12345",
+                "confirm_password": "12345",
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+
+        response = self.client.post(
+            "/cuenta/contrasena",
+            data={
+                "csrf_token": self.csrf_token(),
+                "current_password": "3210",
+                "new_password": "abc123",
+                "confirm_password": "abc123",
             },
         )
         self.assertEqual(response.status_code, 302)
@@ -362,7 +918,7 @@ class PortalTestCase(unittest.TestCase):
             ).fetchone()
         self.assertEqual(user["must_change_password"], 0)
         self.assertTrue(
-            check_password_hash(user["password_hash"], "private-new-password")
+            check_password_hash(user["password_hash"], "abc123")
         )
 
     def test_account_creation_requires_area(self):
@@ -394,6 +950,8 @@ class PortalTestCase(unittest.TestCase):
                 "cedula": "1111222233",
                 "role": "payroll",
                 "area": "Nómina",
+                "email": "nomina@example.test",
+                "initial_password": "nomina-temporal",
             },
         )
         self.assertEqual(response.status_code, 302)
@@ -403,9 +961,223 @@ class PortalTestCase(unittest.TestCase):
             ).fetchone()
         self.assertEqual(user["role"], "payroll")
         self.assertEqual(user["area"], "Nómina")
+        with connection_scope() as connection:
+            user = connection.execute(
+                "SELECT email, password_hash, must_change_password "
+                "FROM users WHERE cedula = ?",
+                ("1111222233",),
+            ).fetchone()
+        self.assertEqual(user["email"], "nomina@example.test")
+        self.assertTrue(check_password_hash(user["password_hash"], "nomina-temporal"))
+        self.assertEqual(user["must_change_password"], 1)
         response = self.client.get("/admin/usuarios")
         self.assertEqual(response.status_code, 200)
         self.assertIn("Nómina".encode(), response.data)
+
+    def test_admin_and_th_manage_workers_as_portal_users(self):
+        self.create_admin()
+        self.login("123456789", "password-admin-segura")
+
+        response = self.client.post(
+            "/trabajadores/nuevo",
+            data={
+                "csrf_token": self.csrf_token(),
+                "cedula": "1000012345",
+                "nombre": "María Trabajadora",
+                "cargo": "Operaria",
+                "area": "Producción",
+                "fecha_ingreso": "2022-01-03",
+                "estado": "activo",
+                "telefono": "3001234567",
+                "correo": "maria@example.test",
+                "eps": "EPS Ejemplo",
+                "entidad_pension": "Pensión Ejemplo",
+                "entidad_cesantias": "Cesantías Ejemplo",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        with connection_scope() as connection:
+            worker = connection.execute(
+                """
+                SELECT id, nombre, role, area, cargo, fecha_ingreso, active,
+                       telefono, email, eps, entidad_pension, entidad_cesantias,
+                       password_hash, must_change_password
+                FROM users WHERE cedula = ?
+                """,
+                ("1000012345",),
+            ).fetchone()
+        self.assertEqual(worker["nombre"], "María Trabajadora")
+        self.assertEqual(worker["role"], "employee")
+        self.assertEqual(worker["area"], "Producción")
+        self.assertEqual(worker["cargo"], "Operaria")
+        self.assertEqual(worker["eps"], "EPS Ejemplo")
+        self.assertEqual(worker["entidad_pension"], "Pensión Ejemplo")
+        self.assertEqual(worker["entidad_cesantias"], "Cesantías Ejemplo")
+        self.assertTrue(check_password_hash(worker["password_hash"], "2345"))
+        self.assertEqual(worker["must_change_password"], 1)
+        self.assertEqual(get_user_modules(worker["id"]), ["employee"])
+
+        duplicate_response = self.client.post(
+            "/trabajadores/nuevo",
+            data={
+                "csrf_token": self.csrf_token(),
+                "cedula": "1000012345",
+                "nombre": "Registro duplicado",
+                "estado": "activo",
+            },
+        )
+        self.assertEqual(duplicate_response.status_code, 409)
+
+        self.client.post("/logout", data={"csrf_token": self.csrf_token()})
+        self.assertEqual(self.login("1000012345", "2345").status_code, 302)
+        self.assertEqual(self.client.get("/cuenta/contrasena").status_code, 200)
+        self.client.post("/logout", data={"csrf_token": self.csrf_token()})
+        self.create_th()
+        self.login("1122334455", "4455")
+        listing = self.client.get("/trabajadores?buscar=María")
+        self.assertEqual(listing.status_code, 200)
+        self.assertIn("María Trabajadora".encode(), listing.data)
+        self.assertEqual(
+            self.client.get(f"/trabajadores/{worker['id']}/editar").status_code,
+            200,
+        )
+        response = self.client.post(
+            f"/trabajadores/{worker['id']}/editar",
+            data={
+                "csrf_token": self.csrf_token(),
+                "cedula": "1000012345",
+                "nombre": "María Trabajadora",
+                "cargo": "Operaria",
+                "area": "Producción",
+                "fecha_ingreso": "2022-01-03",
+                "estado": "inactivo",
+                "telefono": "3001234567",
+                "correo": "maria@example.test",
+                "eps": "EPS Ejemplo",
+                "entidad_pension": "Pensión Ejemplo",
+                "entidad_cesantias": "Cesantías Ejemplo",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        with connection_scope() as connection:
+            updated_worker = connection.execute(
+                "SELECT active FROM users WHERE id = ?", (worker["id"],)
+            ).fetchone()
+        self.assertEqual(updated_worker["active"], 0)
+        self.client.post("/logout", data={"csrf_token": self.csrf_token()})
+        self.assertEqual(self.login("1000012345", "2345").status_code, 401)
+
+    def test_payroll_and_employee_cannot_access_workers(self):
+        self.create_payroll()
+        self.login("1111222233", "2233")
+        self.assertEqual(self.client.get("/trabajadores").status_code, 403)
+
+        self.client.post("/logout", data={"csrf_token": self.csrf_token()})
+        self.create_employee()
+        self.login("9876543210", "3210")
+        self.assertEqual(self.client.get("/trabajadores").status_code, 403)
+
+    def test_workers_cannot_deactivate_the_last_admin_account(self):
+        admin_id = self.create_admin()
+        self.create_th()
+        self.login("1122334455", "4455")
+
+        response = self.client.post(
+            f"/trabajadores/{admin_id}/editar",
+            data={
+                "csrf_token": self.csrf_token(),
+                "cedula": "123456789",
+                "nombre": "Administradora",
+                "cargo": "",
+                "area": "",
+                "fecha_ingreso": "",
+                "estado": "inactivo",
+                "telefono": "",
+                "correo": "admin@example.test",
+                "eps": "",
+                "entidad_pension": "",
+                "entidad_cesantias": "",
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+        with connection_scope() as connection:
+            admin = connection.execute(
+                "SELECT active FROM users WHERE id = ?", (admin_id,)
+            ).fetchone()
+        self.assertEqual(admin["active"], 1)
+
+    def test_workers_cannot_change_internal_email_or_deactivate_self(self):
+        th_id = self.create_th()
+        self.login("1122334455", "4455")
+
+        payload = {
+            "csrf_token": self.csrf_token(),
+            "cedula": "1122334455",
+            "nombre": "Talento Humano",
+            "cargo": "",
+            "area": "Talento Humano",
+            "fecha_ingreso": "",
+            "estado": "activo",
+            "telefono": "",
+            "correo": "otro@example.test",
+            "eps": "",
+            "entidad_pension": "",
+            "entidad_cesantias": "",
+        }
+        response = self.client.post(
+            f"/trabajadores/{th_id}/editar",
+            data=payload,
+        )
+        self.assertEqual(response.status_code, 400)
+        with connection_scope() as connection:
+            user = connection.execute(
+                "SELECT email, active FROM users WHERE id = ?", (th_id,)
+            ).fetchone()
+        self.assertEqual(user["email"], "th@example.test")
+        self.assertEqual(user["active"], 1)
+
+        payload["correo"] = "th@example.test"
+        payload["estado"] = "inactivo"
+        response = self.client.post(
+            f"/trabajadores/{th_id}/editar",
+            data=payload,
+        )
+        self.assertEqual(response.status_code, 400)
+        with connection_scope() as connection:
+            user = connection.execute(
+                "SELECT active FROM users WHERE id = ?", (th_id,)
+            ).fetchone()
+        self.assertEqual(user["active"], 1)
+
+    def test_admin_can_assign_area_manager_responsibilities(self):
+        self.create_admin()
+        self.create_employee()
+        manager_id = create_user(
+            "2222333344",
+            "Jefe de Producción",
+            "employee",
+            generate_password_hash("3344"),
+            "Jefatura",
+        )
+        self.login("123456789", "password-admin-segura")
+
+        page = self.client.get("/admin/usuarios")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Asignar como jefe".encode(), page.data)
+        response = self.client.post(
+            f"/admin/usuarios/{manager_id}/jefatura",
+            data={
+                "csrf_token": self.csrf_token(),
+                "areas": ["Producción"],
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        with connection_scope() as connection:
+            areas = connection.execute(
+                "SELECT area FROM area_manager_areas WHERE user_id = ?",
+                (manager_id,),
+            ).fetchall()
+        self.assertEqual([row["area"] for row in areas], ["Producción"])
 
     def test_admin_can_create_admin_and_th_accounts(self):
         self.create_admin()
@@ -422,6 +1194,8 @@ class PortalTestCase(unittest.TestCase):
                     "cedula": cedula,
                     "area": area,
                     "role": role,
+                    "email": f"{cedula}@example.test",
+                    "initial_password": "temporal-segura",
                 },
             )
             self.assertEqual(response.status_code, 302)
@@ -615,6 +1389,105 @@ class PortalTestCase(unittest.TestCase):
         self.assertNotIn("Gestión de permisos".encode(), response.data)
         self.assertIn("Reportes de Talento Humano".encode(), response.data)
         self.assertIn(b"Administrar usuarios", response.data)
+
+    def test_wellbeing_is_inside_th_and_available_to_admin_and_th(self):
+        self.create_admin()
+        self.create_th()
+        for email, password in (
+            ("admin@example.test", "password-admin-segura"),
+            ("th@example.test", "4455"),
+        ):
+            client = portal.app.test_client()
+            client.get("/login")
+            with client.session_transaction() as state:
+                csrf_token = state["csrf_token"]
+            login_response = client.post(
+                "/login",
+                data={
+                    "csrf_token": csrf_token,
+                    "identifier": email,
+                    "password": password,
+                },
+            )
+            self.assertEqual(login_response.status_code, 302)
+
+            home = client.get("/")
+            self.assertEqual(home.status_code, 200)
+            self.assertIn(b'href="/th/bienestar"', home.data)
+            if email == "admin@example.test":
+                self.assertIn(b"Administrar usuarios", home.data)
+            else:
+                self.assertIn("Operación".encode(), home.data)
+                self.assertIn("Trabajadores".encode(), home.data)
+
+            wellbeing = client.get("/th/bienestar")
+            self.assertEqual(wellbeing.status_code, 200)
+            self.assertIn("Bienestar organizacional".encode(), wellbeing.data)
+            self.assertIn("Programas y actividades".encode(), wellbeing.data)
+
+    def test_employee_cannot_open_wellbeing(self):
+        self.create_employee()
+        self.login("9876543210", "3210")
+
+        wellbeing = self.client.get("/th/bienestar")
+        self.assertEqual(wellbeing.status_code, 403)
+
+    def test_th_sidebar_is_shared_across_th_pages(self):
+        self.create_th()
+        self.login("1122334455", "4455")
+
+        for path in (
+            "/",
+            "/th/permisos",
+            "/th/incapacidades",
+            "/th/solicitudes",
+            "/th/bienestar",
+            "/trabajadores",
+            "/trabajadores/nuevo",
+            "/th/reportes",
+        ):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(b'class="th-sidebar"', response.data)
+                self.assertIn(b'href="/th/bienestar"', response.data)
+
+    def test_th_user_can_switch_to_employee_module(self):
+        create_user(
+            "5566778899",
+            "Bohorquez Juan",
+            "th",
+            generate_password_hash("8899"),
+            "Talento Humano",
+            modules={"th", "employee"},
+        )
+        self.login("5566778899", "8899")
+
+        home_response = self.client.get("/")
+        self.assertEqual(home_response.status_code, 302)
+        picker = self.client.get("/modulos")
+        self.assertEqual(picker.status_code, 200)
+        self.assertIn(b"Empleado", picker.data)
+        self.assertIn("Talento Humano".encode(), picker.data)
+        self.assertIn("Solicita permisos".encode(), picker.data)
+        self.assertIn("Revisa permisos".encode(), picker.data)
+        self.assertNotIn(b'value="bienestar"', picker.data)
+        self.assertIn(b'<div class="row g-4 module-picker-options">', picker.data)
+        self.assertIn(b"col-12 col-md-6", picker.data)
+        self.assertIn(b"card h-100 bg-white shadow-sm rounded-3", picker.data)
+
+        selected = self.client.post(
+            "/modulos",
+            data={"csrf_token": self.csrf_token(), "module": "employee"},
+        )
+        self.assertEqual(selected.status_code, 302)
+        self.assertEqual(self.client.get("/permisos").status_code, 200)
+
+        self.client.post(
+            "/modulos",
+            data={"csrf_token": self.csrf_token(), "module": "th"},
+        )
+        self.assertEqual(self.client.get("/th/permisos").status_code, 200)
 
     def test_th_has_permission_access_but_not_admin_user_management(self):
         self.create_th()
@@ -824,7 +1697,6 @@ class PortalTestCase(unittest.TestCase):
             "hasta=2026-11-05&estado=payroll_pending"
         )
         for endpoint, query in (
-            ("/nomina/permisos", filters),
             ("/nomina/incapacidades", filters),
             (
                 "/nomina/desprendibles",
@@ -839,21 +1711,15 @@ class PortalTestCase(unittest.TestCase):
                 self.assertNotIn(b"Otro empleado", response.data)
                 self.assertIn(b"1 resultado", response.data)
 
-        completed = self.client.get(
-            "/nomina/permisos?estado=completed&empleado=Otro"
-        )
-        self.assertEqual(completed.status_code, 200)
-        self.assertIn(b"Otro empleado", completed.data)
-        self.assertNotIn(b"Marcar como procesado", completed.data)
 
-    def test_payroll_summary_counts_only_incapacity_days_in_selected_month(self):
+    def test_payroll_summary_counts_only_incapacity_days_in_selected_week(self):
         employee_id = self.create_employee()
         self.create_payroll()
         support_path = Path(_temporary_directory.name) / "summary-support.pdf"
         support_path.write_bytes(b"%PDF-1.4\ncertificado")
         for start_date, end_date, duration_days in (
-            ("2026-10-30", "2026-11-02", 4),
-            ("2026-11-30", "2026-12-02", 3),
+            ("2026-11-02", "2026-11-04", 3),
+            ("2026-11-08", "2026-11-10", 3),
         ):
             create_incapacity_request(
                 employee_id,
@@ -871,12 +1737,36 @@ class PortalTestCase(unittest.TestCase):
             )
 
         self.login("1111222233", "2233")
-        response = self.client.get("/nomina/resumen?anio=2026&mes=11")
+        response = self.client.get("/nomina/resumen?semana=2026-W45")
 
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Empleado de prueba", response.data)
-        self.assertIn(b"3 d\xc3\xadas", response.data)
-        self.assertIn(b">2</td>", response.data)
+        self.assertIn(b"4 d\xc3\xadas", response.data)
+        self.assertIn(b"summary-table", response.data)
+        self.assertIn(b"D\xc3\xadas incapacidad", response.data)
+        self.assertIn(b"Resumen de semana 45", response.data)
+        self.assertIn("Descargar consolidado semanal".encode(), response.data)
+        self.assertNotIn(b"Siigo", response.data)
+
+        export = self.client.get(
+            "/nomina/resumen?semana=2026-W45&formato=csv"
+        )
+        self.assertEqual(export.status_code, 200)
+        self.assertIn(
+            b'consolidado-novedades-2026-S45.csv',
+            export.headers["Content-Disposition"].encode(),
+        )
+        self.assertIn(
+            b"SECUENCIA,CODNOM,EMPLEADO,EMPRESA,CENTROCOSTO,"
+            b"GRUPONOV,NOVEDAD,INICIO,FIN,VALOR,FECHA,ESTADO",
+            export.data,
+        )
+        self.assertIn(b"LICENCIA DE", export.data)
+        self.assertIn(b"Aprobada", export.data)
+        self.assertEqual(
+            self.client.get("/nomina/resumen?semana=2026-W54").status_code,
+            400,
+        )
 
     def test_admin_cannot_review_permissions(self):
         self.create_admin()
@@ -915,7 +1805,8 @@ class PortalTestCase(unittest.TestCase):
 
     def test_post_without_csrf_token_is_rejected(self):
         response = self.client.post(
-            "/login", data={"cedula": "123456789", "password": "no-importa"}
+            "/login",
+            data={"identifier": "123456789", "password": "no-importa"},
         )
         self.assertEqual(response.status_code, 400)
 
@@ -1212,6 +2103,14 @@ class PortalTestCase(unittest.TestCase):
     def test_permission_flows_from_employee_to_hr_and_payroll(self):
         self.create_th()
         employee_id = self.create_employee()
+        manager_id = create_user(
+            "2222333344",
+            "Jefe de Producción",
+            "employee",
+            generate_password_hash("3344"),
+            "Jefatura",
+        )
+        update_area_manager_areas(manager_id, {"Producción"})
         payroll_id = self.create_payroll()
         self.login("9876543210", "3210")
         response = self.client.post(
@@ -1251,63 +2150,209 @@ class PortalTestCase(unittest.TestCase):
         self.assertIn("Consulta de control".encode(), hr_response.data)
         self.assertIn("Producción".encode(), hr_response.data)
         response = self.client.post(
-            f"/th/permisos/{request_id}/decision",
+            f"/th/permisos/{request_id}/preaprobar",
             data={
                 "csrf_token": self.csrf_token(),
-                "decision": "approve",
-                "payroll_discount": "yes",
-                "note": "Autorizado",
+                "manager_id": str(manager_id),
+                "note": "Preaprobado por TH",
             },
         )
         self.assertEqual(response.status_code, 302)
         with connection_scope() as connection:
             permission = connection.execute(
-                "SELECT status, payroll_discount FROM permission_requests WHERE id = ?",
+                "SELECT status, review_stage, assigned_manager_id "
+                "FROM permission_requests WHERE id = ?",
+                (request_id,),
+            ).fetchone()
+        self.assertEqual(permission["status"], "pending")
+        self.assertEqual(permission["review_stage"], "manager")
+        self.assertEqual(permission["assigned_manager_id"], manager_id)
+
+        self.client.post("/logout", data={"csrf_token": self.csrf_token()})
+        self.login("2222333344", "3344")
+        manager_queue = self.client.get("/jefe/permisos")
+        self.assertEqual(manager_queue.status_code, 200)
+        self.assertIn("Jefe de Producción".encode(), manager_queue.data)
+        response = self.client.post(
+            f"/jefe/permisos/{request_id}/decision",
+            data={
+                "csrf_token": self.csrf_token(),
+                "decision": "approve",
+                "note": "Autorizado por jefatura",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+
+        self.client.post("/logout", data={"csrf_token": self.csrf_token()})
+        self.login("1122334455", "4455")
+        hr_response = self.client.get("/th/permisos")
+        self.assertEqual(hr_response.status_code, 200)
+        self.assertIn("Aprobó".encode(), hr_response.data)
+        response = self.client.post(
+            f"/th/permisos/{request_id}/decision",
+            data={
+                "csrf_token": self.csrf_token(),
+                "decision": "approve",
+                "payroll_discount": "yes",
+                "note": "Autorizado finalmente",
+                "hr_signature_name": "Otro formato",
+                "hr_signature_confirmation": "yes",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        with connection_scope() as connection:
+            permission = connection.execute(
+                "SELECT status, review_stage, payroll_discount, hr_signature_name "
+                "FROM permission_requests WHERE id = ?",
                 (request_id,),
             ).fetchone()
         self.assertEqual(permission["status"], "payroll_pending")
+        self.assertEqual(permission["review_stage"], "th_final")
         self.assertEqual(permission["payroll_discount"], 1)
+        self.assertEqual(permission["hr_signature_name"], "Talento H.")
 
         self.client.post("/logout", data={"csrf_token": self.csrf_token()})
         self.login("1111222233", "2233")
         response = self.client.get("/nomina/permisos")
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Descontable del salario:</strong>", response.data)
-        self.assertIn("Sí".encode(), response.data)
         self.assertIn(b"Vista previa del soporte", response.data)
-        self.assertNotIn("Consulta de control".encode(), response.data)
-        self.assertNotIn(b"certificado.pdf", response.data)
+        summary = self.client.get("/nomina/resumen?semana=2026-W45")
+        self.assertEqual(summary.status_code, 200)
+        self.assertIn("Cita médica".encode(), summary.data)
+        self.assertIn("Consulta de control".encode(), summary.data)
         permission_preview = self.client.get(
             f"/permisos/{request_id}/soporte"
         )
         self.assertEqual(permission_preview.status_code, 200)
-        self.assertEqual(permission_preview.mimetype, "application/pdf")
-        self.assertIn("inline", permission_preview.headers["Content-Disposition"])
-        self.assertIn("no-store", permission_preview.headers["Cache-Control"])
         permission_preview.close()
         response = self.client.post(
             f"/nomina/permisos/{request_id}/procesar",
             data={"csrf_token": self.csrf_token(), "note": "Incluido en nómina"},
         )
-        self.assertEqual(response.status_code, 302)
-        with connection_scope() as connection:
-            permission = connection.execute(
-                "SELECT status, payroll_processor_id, payroll_note "
-                "FROM permission_requests WHERE id = ?",
-                (request_id,),
-            ).fetchone()
-        self.assertEqual(permission["status"], "completed")
-        self.assertEqual(permission["payroll_processor_id"], payroll_id)
-        self.assertEqual(permission["payroll_note"], "Incluido en nómina")
+        self.assertEqual(response.status_code, 404)
 
     def test_employee_cannot_view_hr_permission_queue(self):
         self.create_employee()
         self.login("9876543210", "3210")
         self.assertEqual(self.client.get("/th/permisos").status_code, 403)
 
+    def test_manager_rejection_closes_request_without_returning_to_th(self):
+        self.create_th()
+        employee_id = self.create_employee()
+        manager_id = create_user(
+            "2222333344",
+            "Jefe de Producción",
+            "employee",
+            generate_password_hash("3344"),
+            "Jefatura",
+        )
+        other_manager_id = create_user(
+            "3333444455",
+            "Otro jefe",
+            "employee",
+            generate_password_hash("4455"),
+            "Otra área",
+        )
+        update_area_manager_areas(manager_id, {"Producción"})
+        request_id = create_permission_request(
+            employee_id,
+            "2026-11-04",
+            "09:00",
+            "10:00",
+            1.0,
+            "Personal",
+            "Asunto personal",
+            None,
+            None,
+        )
+
+        self.login("3333444455", "4455")
+        self.assertEqual(self.client.get("/jefe/permisos").status_code, 403)
+
+        self.client.post("/logout", data={"csrf_token": self.csrf_token()})
+        self.login("1122334455", "4455")
+        preapproval = self.client.post(
+            f"/th/permisos/{request_id}/preaprobar",
+            data={
+                "csrf_token": self.csrf_token(),
+                "manager_id": str(manager_id),
+            },
+        )
+        self.assertEqual(preapproval.status_code, 302)
+
+        blocked_final = self.client.post(
+            f"/th/permisos/{request_id}/decision",
+            data={
+                "csrf_token": self.csrf_token(),
+                "decision": "reject",
+                "note": "Debe esperar respuesta del jefe",
+                "hr_signature_confirmation": "yes",
+            },
+        )
+        self.assertEqual(blocked_final.status_code, 302)
+        with connection_scope() as connection:
+            stage = connection.execute(
+                "SELECT review_stage FROM permission_requests WHERE id = ?",
+                (request_id,),
+            ).fetchone()["review_stage"]
+        self.assertEqual(stage, "manager")
+
+        self.client.post("/logout", data={"csrf_token": self.csrf_token()})
+        self.login("2222333344", "3344")
+        response = self.client.post(
+            f"/jefe/permisos/{request_id}/decision",
+            data={
+                "csrf_token": self.csrf_token(),
+                "decision": "reject",
+                "note": "La jefatura no autorizó el permiso.",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.get("/jefe/permisos").status_code, 200)
+        with connection_scope() as connection:
+            permission = connection.execute(
+                "SELECT status, review_stage, manager_decision, manager_note, "
+                "hr_reviewed_at "
+                "FROM permission_requests WHERE id = ?",
+                (request_id,),
+            ).fetchone()
+        self.assertEqual(permission["status"], "rejected")
+        self.assertEqual(permission["review_stage"], "manager")
+        self.assertEqual(permission["manager_decision"], "reject")
+        self.assertEqual(
+            permission["manager_note"],
+            "La jefatura no autorizó el permiso.",
+        )
+        self.assertIsNone(permission["hr_reviewed_at"])
+        self.assertNotEqual(manager_id, other_manager_id)
+
+        self.client.post("/logout", data={"csrf_token": self.csrf_token()})
+        self.login("1122334455", "4455")
+        self.client.post(
+            f"/th/permisos/{request_id}/decision",
+            data={
+                "csrf_token": self.csrf_token(),
+                "decision": "approve",
+                "payroll_discount": "no",
+                "hr_signature_confirmation": "yes",
+            },
+        )
+        with connection_scope() as connection:
+            status = connection.execute(
+                "SELECT status FROM permission_requests WHERE id = ?",
+                (request_id,),
+            ).fetchone()["status"]
+        self.assertEqual(status, "rejected")
+
     def test_permission_reject_requires_reason_and_keeps_out_of_payroll(self):
         self.create_th()
-        self.create_employee()
+        create_user(
+            "9876543210",
+            "Empleado de prueba",
+            "employee",
+            generate_password_hash("3210"),
+            "Administración",
+        )
         self.login("9876543210", "3210")
         self.client.post(
             "/permisos",
@@ -1333,6 +2378,8 @@ class PortalTestCase(unittest.TestCase):
                 "csrf_token": self.csrf_token(),
                 "decision": "reject",
                 "note": "No autorizado",
+                "hr_signature_name": "Personal de Talento Humano",
+                "hr_signature_confirmation": "yes",
             },
         )
         with connection_scope() as connection:

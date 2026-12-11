@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}{{ "Editar" if editing else "Agregar" }} trabajador | Portal{% endblock %}
+{% block content %}
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">GESTIÓN DE PERSONAL</p>
+        <h1>{{ "Editar trabajador" if editing else "Agregar trabajador" }}</h1>
+        <p class="muted">Registra la información general y de afiliación del trabajador.</p>
+    </div>
+    <a class="button button-secondary" href="{{ url_for('workers_index') }}">← Volver a trabajadores</a>
+</div>
+
+<section class="admin-link admin-link-form">
+    <p class="muted">
+        {% if editing %}
+        Marcar como inactivo también bloqueará el acceso al portal. Para cuentas internas, el correo se actualiza desde Usuarios del portal.
+        {% else %}
+        Este registro también creará una cuenta Empleado. La contraseña temporal serán los últimos cuatro dígitos de la cédula y deberá cambiarse en el primer ingreso.
+        {% endif %}
+    </p>
+    <form method="post" class="worker-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="worker-form-grid">
+            <label for="worker-cedula">Cédula
+                <input id="worker-cedula" name="cedula" inputmode="numeric"
+                       maxlength="20" required value="{{ worker['cedula'] }}">
+            </label>
+            <label for="worker-nombre">Nombre completo
+                <input id="worker-nombre" name="nombre" maxlength="120"
+                       required value="{{ worker['nombre'] }}">
+            </label>
+            <label for="worker-cargo">Cargo
+                <input id="worker-cargo" name="cargo" maxlength="120"
+                       value="{{ worker['cargo'] }}">
+            </label>
+            <label for="worker-area">Área o proceso
+                <input id="worker-area" name="area" maxlength="100"
+                       value="{{ worker['area'] }}">
+            </label>
+            <label for="worker-fecha-ingreso">Fecha de ingreso
+                <input id="worker-fecha-ingreso" name="fecha_ingreso" type="date"
+                       value="{{ worker['fecha_ingreso'] }}">
+            </label>
+            <label for="worker-estado">Estado
+                <select id="worker-estado" name="estado" required>
+                    <option value="activo" {{ "selected" if worker["estado"] == "activo" }}>Activo</option>
+                    <option value="inactivo" {{ "selected" if worker["estado"] == "inactivo" }}>Inactivo</option>
+                </select>
+            </label>
+            <label for="worker-telefono">Teléfono
+                <input id="worker-telefono" name="telefono" type="tel" maxlength="30"
+                       value="{{ worker['telefono'] }}">
+            </label>
+            <label for="worker-correo">Correo
+                <input id="worker-correo" name="correo" type="email" maxlength="254"
+                       value="{{ worker['correo'] }}">
+            </label>
+            <label for="worker-eps">EPS
+                <input id="worker-eps" name="eps" maxlength="120"
+                       value="{{ worker['eps'] }}">
+            </label>
+            <label for="worker-pension">Entidad de pensión
+                <input id="worker-pension" name="entidad_pension" maxlength="120"
+                       value="{{ worker['entidad_pension'] }}">
+            </label>
+            <label for="worker-cesantias">Entidad de cesantías
+                <input id="worker-cesantias" name="entidad_cesantias" maxlength="120"
+                       value="{{ worker['entidad_cesantias'] }}">
+            </label>
+        </div>
+        <div class="worker-form-actions">
+            <button class="button button-primary" type="submit">
+                {{ "Guardar cambios" if editing else "Registrar trabajador" }}
+            </button>
+            <a class="button button-secondary" href="{{ url_for('workers_index') }}">Cancelar</a>
+        </div>
+    </form>
+</section>
+{% endblock %}

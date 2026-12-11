@@ -1,3 +1,8 @@
+{% from "th/_navigation.html" import th_navigation with context %}
+{% set th_navigation_enabled = current_user and (
+    (g.active_module == "th" and request.endpoint not in ["select_module", "change_password"])
+    or (g.active_module == "admin" and request.endpoint == "th_wellbeing")
+) %}
 <!doctype html>
 <html lang="es">
 <head>
@@ -5,19 +10,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#17324d">
     <title>{% block title %}Portal de Talento Humano{% endblock %}</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/portal.css', v=16) }}">
+    {% block extra_stylesheets %}{% endblock %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/portal.css', v=31) }}">
 </head>
-<body class="{% block body_class %}{% endblock %}">
+<body class="{% block body_class %}{% if th_navigation_enabled %}th-erp-shell{% endif %}{% endblock %}">
     <header class="topbar">
         <a class="brand" href="{{ url_for('home') }}">
             <img class="brand-logo" src="{{ url_for('static', filename='images/gotuplas-logo.png') }}"
                  alt="GOTUPLAS">
             <span class="brand-copy">
-                <span>Talento Humano</span>
+                <span>{{ "Módulo TH" if g.active_module == "th" or request.endpoint == "th_wellbeing" else "Talento Humano" }}</span>
             </span>
         </a>
         {% if current_user %}
+        {% if g.active_module != "th" %}
         <a class="home-link" href="{{ url_for('home') }}" aria-label="Ir al inicio">Inicio</a>
+        {% endif %}
         <details class="account-menu">
             <summary class="account-trigger">
                 <span class="account-avatar" aria-hidden="true">{{ current_user["nombre"][0]|upper }}</span>
@@ -35,6 +43,9 @@
                         <span>{{ {"admin": "Administrador", "th": "Talento Humano", "employee": "Empleado", "payroll": "Nómina"}[current_user["role"]] }}</span>
                     </span>
                 </div>
+                {% if current_user and g.user_modules|length > 1 %}
+                <a class="account-menu-action" href="{{ url_for('select_module') }}">Cambiar módulo</a>
+                {% endif %}
                 <a class="account-menu-action" href="{{ url_for('change_password') }}">Cambiar contraseña</a>
                 <form method="post" action="{{ url_for('logout') }}" class="account-menu-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -44,7 +55,23 @@
         </details>
         {% endif %}
     </header>
+    {% if th_navigation_enabled %}
+    <aside class="th-sidebar" aria-label="Navegación de Talento Humano">
+        {{ th_navigation() }}
+    </aside>
+    {% endif %}
     <main class="page">
+        {% if th_navigation_enabled %}
+        <details class="th-mobile-nav">
+            <summary>
+                <span aria-hidden="true">☰</span>
+                Menú Talento Humano
+            </summary>
+            <div class="th-mobile-nav-panel">
+                {{ th_navigation() }}
+            </div>
+        </details>
+        {% endif %}
         {% with messages = get_flashed_messages(with_categories=true) %}
             {% for category, message in messages %}
                 <div class="notice notice-{{ category }}" role="alert">
