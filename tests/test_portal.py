@@ -2,6 +2,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from datetime import date, timedelta
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
@@ -20,6 +21,9 @@ os.environ["PORTAL_INCAPACITY_SUPPORTS_DIR"] = str(
 )
 os.environ["PORTAL_EMPLOYEE_REQUEST_DOCUMENTS_DIR"] = str(
     Path(_temporary_directory.name) / "employee-request-documents"
+)
+os.environ["PORTAL_WORKER_DOCUMENTS_DIR"] = str(
+    Path(_temporary_directory.name) / "worker-documents"
 )
 os.environ["SALIDAS_URL"] = "https://salidas.example.test/salidas"
 os.environ["CAPACITACION_URL"] = "javascript:alert(1)"
@@ -127,8 +131,8 @@ class PortalTestCase(unittest.TestCase):
         with connection_scope() as connection:
             user = connection.execute(
                 """
-                SELECT cargo, area, fecha_ingreso, active, telefono, email, eps,
-                       entidad_pension, entidad_cesantias
+                SELECT cargo, area, fecha_ingreso, active, telefono, email,
+                       correo_personal, eps, entidad_pension, entidad_cesantias
                 FROM users WHERE cedula = ?
                 """,
                 ("1234567890",),
@@ -154,7 +158,10 @@ class PortalTestCase(unittest.TestCase):
         self.assertEqual(user["fecha_ingreso"], "2020-05-04")
         self.assertEqual(user["active"], 0)
         self.assertEqual(user["telefono"], "3001112233")
-        self.assertEqual(user["email"], "trabajador@example.test")
+        self.assertIsNone(user["email"])
+        self.assertEqual(
+            user["correo_personal"], "trabajador@example.test"
+        )
         self.assertEqual(user["eps"], "EPS Ejemplo")
         self.assertEqual(user["entidad_pension"], "Pensión Ejemplo")
         self.assertEqual(user["entidad_cesantias"], "Cesantías Ejemplo")
@@ -465,6 +472,7 @@ class PortalTestCase(unittest.TestCase):
             "th",
             generate_password_hash("temporal-segura"),
             email="th@example.test",
+            correo_personal="th.personal@example.test",
         )
         response = self.client.post(
             "/login",
@@ -475,6 +483,16 @@ class PortalTestCase(unittest.TestCase):
             },
         )
         self.assertEqual(response.status_code, 401)
+
+        personal_email_login = self.client.post(
+            "/login",
+            data={
+                "csrf_token": self.csrf_token(),
+                "identifier": "th.personal@example.test",
+                "password": "temporal-segura",
+            },
+        )
+        self.assertEqual(personal_email_login.status_code, 401)
 
         response = self.client.post(
             "/login",
@@ -494,7 +512,7 @@ class PortalTestCase(unittest.TestCase):
             "Empleado de prueba",
             "employee",
             generate_password_hash("3210"),
-            email="employee@example.test",
+            correo_personal="employee@example.test",
         )
         email_login = self.client.post(
             "/login",
@@ -559,7 +577,7 @@ class PortalTestCase(unittest.TestCase):
             "builtins.input",
             side_effect=["9876543210", "sistemas1@abcgotuplas.com"],
         ), patch(
-            "portal.application.getpass",
+            "portal.cli.getpass",
             side_effect=["temporary-admin", "temporary-admin"],
         ):
             portal_application.promote_existing_admin()
@@ -978,6 +996,50 @@ class PortalTestCase(unittest.TestCase):
         self.create_admin()
         self.login("123456789", "password-admin-segura")
 
+        form = self.client.get("/trabajadores/nuevo")
+        self.assertEqual(form.status_code, 200)
+        self.assertIn("Término fijo".encode(), form.data)
+        self.assertIn("Obra o labor".encode(), form.data)
+
+        invalid_contract_response = self.client.post(
+            "/trabajadores/nuevo",
+            data={
+                "csrf_token": self.csrf_token(),
+                "cedula": "1000098765",
+                "nombre": "Contrato inválido",
+                "tipo_contrato": "Contrato desconocido",
+                "estado": "activo",
+            },
+        )
+        self.assertEqual(invalid_contract_response.status_code, 400)
+
+        invalid_expiration_response = self.client.post(
+            "/trabajadores/nuevo",
+            data={
+                "csrf_token": self.csrf_token(),
+                "cedula": "1000098765",
+                "nombre": "Vencimiento inválido",
+                "fecha_ingreso": "2024-01-01",
+                "tipo_contrato": "Término fijo",
+                "fecha_vencimiento_contrato": "2023-12-31",
+                "estado": "activo",
+            },
+        )
+        self.assertEqual(invalid_expiration_response.status_code, 400)
+
+        invalid_salary_response = self.client.post(
+            "/trabajadores/nuevo",
+            data={
+                "csrf_token": self.csrf_token(),
+                "cedula": "1000098765",
+                "nombre": "Salario inválido",
+                "tipo_contrato": "Término fijo",
+                "salario": "-1",
+                "estado": "activo",
+            },
+        )
+        self.assertEqual(invalid_salary_response.status_code, 400)
+
         response = self.client.post(
             "/trabajadores/nuevo",
             data={
@@ -987,6 +1049,9 @@ class PortalTestCase(unittest.TestCase):
                 "cargo": "Operaria",
                 "area": "Producción",
                 "fecha_ingreso": "2022-01-03",
+                "tipo_contrato": "Término fijo",
+                "fecha_vencimiento_contrato": "2026-12-31",
+                "salario": "2500000",
                 "estado": "activo",
                 "telefono": "3001234567",
                 "correo": "maria@example.test",
@@ -999,8 +1064,10 @@ class PortalTestCase(unittest.TestCase):
         with connection_scope() as connection:
             worker = connection.execute(
                 """
-                SELECT id, nombre, role, area, cargo, fecha_ingreso, active,
-                       telefono, email, eps, entidad_pension, entidad_cesantias,
+                SELECT id, nombre, role, area, cargo, fecha_ingreso,
+                       tipo_contrato, fecha_vencimiento_contrato, active,
+                       salario, telefono, email, correo_personal, eps,
+                       entidad_pension, entidad_cesantias,
                        password_hash, must_change_password
                 FROM users WHERE cedula = ?
                 """,
@@ -1010,6 +1077,13 @@ class PortalTestCase(unittest.TestCase):
         self.assertEqual(worker["role"], "employee")
         self.assertEqual(worker["area"], "Producción")
         self.assertEqual(worker["cargo"], "Operaria")
+        self.assertEqual(worker["tipo_contrato"], "Término fijo")
+        self.assertEqual(
+            worker["fecha_vencimiento_contrato"], "2026-12-31"
+        )
+        self.assertEqual(worker["salario"], 2500000)
+        self.assertIsNone(worker["email"])
+        self.assertEqual(worker["correo_personal"], "maria@example.test")
         self.assertEqual(worker["eps"], "EPS Ejemplo")
         self.assertEqual(worker["entidad_pension"], "Pensión Ejemplo")
         self.assertEqual(worker["entidad_cesantias"], "Cesantías Ejemplo")
@@ -1017,12 +1091,100 @@ class PortalTestCase(unittest.TestCase):
         self.assertEqual(worker["must_change_password"], 1)
         self.assertEqual(get_user_modules(worker["id"]), ["employee"])
 
+        profile = self.client.get(f"/trabajadores/{worker['id']}")
+        self.assertEqual(profile.status_code, 200)
+        for profile_text in (
+            "Perfil del trabajador",
+            "María Trabajadora",
+            "Información laboral",
+            "Datos de contacto",
+            "Afiliaciones",
+            "Término fijo",
+            "31 dic. 2026",
+            "Salario mensual",
+            "$ 2.500.000",
+            "Correo personal",
+            "maria@example.test",
+        ):
+            self.assertIn(profile_text.encode(), profile.data)
+        self.assertIn(
+            f'href="/trabajadores/{worker["id"]}/editar"'.encode(),
+            profile.data,
+        )
+        self.assertEqual(self.client.get("/trabajadores/999999").status_code, 404)
+
+        upload_response = self.client.post(
+            f"/trabajadores/{worker['id']}/documentos",
+            data={
+                "csrf_token": self.csrf_token(),
+                "folder_key": "vinculacion",
+                "document": (BytesIO(b"%PDF-1.4\ncontrato de prueba"), "../contrato.pdf"),
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(upload_response.status_code, 302)
+        with connection_scope() as connection:
+            document = connection.execute(
+                """
+                SELECT id, folder_key, original_name, storage_key, file_size
+                FROM worker_documents
+                WHERE worker_id = ?
+                """,
+                (worker["id"],),
+            ).fetchone()
+        self.assertEqual(document["folder_key"], "vinculacion")
+        self.assertEqual(document["original_name"], "contrato.pdf")
+        stored_document = (
+            portal_application.WORKER_DOCUMENTS_DIRECTORY
+            / document["storage_key"]
+        )
+        self.assertTrue(stored_document.is_file())
+        download_response = self.client.get(
+            f"/trabajadores/{worker['id']}/documentos/{document['id']}"
+        )
+        self.assertEqual(download_response.status_code, 200)
+        self.assertTrue(download_response.data.startswith(b"%PDF-1.4"))
+        self.assertEqual(
+            download_response.headers["Cache-Control"], "private, no-store"
+        )
+        download_response.close()
+
+        medical_upload_response = self.client.post(
+            f"/trabajadores/{worker['id']}/documentos",
+            data={
+                "csrf_token": self.csrf_token(),
+                "folder_key": "otros_examenes_medicos",
+                "document": (BytesIO(b"%PDF-1.4\nexamen de prueba"), "examen.pdf"),
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(medical_upload_response.status_code, 302)
+        with connection_scope() as connection:
+            medical_document = connection.execute(
+                """
+                SELECT id FROM worker_documents
+                WHERE worker_id = ? AND folder_key = ?
+                """,
+                (worker["id"], "otros_examenes_medicos"),
+            ).fetchone()
+        self.assertIsNotNone(medical_document)
+        document_profile = self.client.get(
+            f"/trabajadores/{worker['id']}"
+        )
+        self.assertIn("contrato.pdf".encode(), document_profile.data)
+        self.assertIn("1. PRE-INGRESO".encode(), document_profile.data)
+        self.assertIn(
+            "11. OTROS EXÁMENES MÉDICOS".encode(),
+            document_profile.data,
+        )
+
         duplicate_response = self.client.post(
             "/trabajadores/nuevo",
             data={
                 "csrf_token": self.csrf_token(),
                 "cedula": "1000012345",
                 "nombre": "Registro duplicado",
+                "tipo_contrato": "Término fijo",
                 "estado": "activo",
             },
         )
@@ -1034,9 +1196,23 @@ class PortalTestCase(unittest.TestCase):
         self.client.post("/logout", data={"csrf_token": self.csrf_token()})
         self.create_th()
         self.login("1122334455", "4455")
+        medical_download = self.client.get(
+            f"/trabajadores/{worker['id']}/documentos/{medical_document['id']}"
+        )
+        self.assertEqual(medical_download.status_code, 200)
+        self.assertTrue(medical_download.data.startswith(b"%PDF-1.4"))
+        medical_download.close()
         listing = self.client.get("/trabajadores?buscar=María")
         self.assertEqual(listing.status_code, 200)
         self.assertIn("María Trabajadora".encode(), listing.data)
+        self.assertIn("Término fijo".encode(), listing.data)
+        self.assertIn(
+            f'href="/trabajadores/{worker["id"]}"'.encode(),
+            listing.data,
+        )
+        self.assertIn("31 dic. 2026".encode(), listing.data)
+        self.assertIn("$ 2.500.000".encode(), listing.data)
+        self.assertIn("maria@example.test".encode(), listing.data)
         self.assertEqual(
             self.client.get(f"/trabajadores/{worker['id']}/editar").status_code,
             200,
@@ -1050,6 +1226,9 @@ class PortalTestCase(unittest.TestCase):
                 "cargo": "Operaria",
                 "area": "Producción",
                 "fecha_ingreso": "2022-01-03",
+                "tipo_contrato": "Término indefinido",
+                "fecha_vencimiento_contrato": "2027-01-10",
+                "salario": "3000000",
                 "estado": "inactivo",
                 "telefono": "3001234567",
                 "correo": "maria@example.test",
@@ -1061,21 +1240,103 @@ class PortalTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         with connection_scope() as connection:
             updated_worker = connection.execute(
-                "SELECT active FROM users WHERE id = ?", (worker["id"],)
+                "SELECT active, tipo_contrato, fecha_vencimiento_contrato, "
+                "salario, email, correo_personal "
+                "FROM users WHERE id = ?",
+                (worker["id"],),
             ).fetchone()
         self.assertEqual(updated_worker["active"], 0)
+        self.assertEqual(updated_worker["tipo_contrato"], "Término indefinido")
+        self.assertEqual(
+            updated_worker["fecha_vencimiento_contrato"], "2027-01-10"
+        )
+        self.assertEqual(updated_worker["salario"], 3000000)
+        self.assertIsNone(updated_worker["email"])
+        self.assertEqual(
+            updated_worker["correo_personal"], "maria@example.test"
+        )
         self.client.post("/logout", data={"csrf_token": self.csrf_token()})
         self.assertEqual(self.login("1000012345", "2345").status_code, 401)
+
+    def test_workers_warn_for_active_contracts_expiring_within_15_days(self):
+        self.create_admin()
+        self.login("123456789", "password-admin-segura")
+
+        expiration_cases = (
+            ("1000015000", "Vence hoy", 0, True),
+            ("1000015001", "Vence pronto", 15, True),
+            ("1000015002", "Vence después", 16, False),
+        )
+        worker_ids = {}
+        for cedula, nombre, days_until_expiration, should_warn in expiration_cases:
+            response = self.client.post(
+                "/trabajadores/nuevo",
+                data={
+                    "csrf_token": self.csrf_token(),
+                    "cedula": cedula,
+                    "nombre": nombre,
+                    "fecha_ingreso": (date.today() - timedelta(days=30)).isoformat(),
+                    "tipo_contrato": "Término fijo",
+                    "fecha_vencimiento_contrato": (
+                        date.today() + timedelta(days=days_until_expiration)
+                    ).isoformat(),
+                    "estado": "activo",
+                },
+            )
+            self.assertEqual(response.status_code, 302)
+            with connection_scope() as connection:
+                worker = connection.execute(
+                    "SELECT id FROM users WHERE cedula = ?", (cedula,)
+                ).fetchone()
+            worker_ids[nombre] = worker["id"]
+
+        listing = self.client.get("/trabajadores")
+        self.assertEqual(listing.status_code, 200)
+        self.assertIn("Alerta: 2".encode(), listing.data)
+        self.assertIn("contratos vencen".encode(), listing.data)
+        self.assertEqual(
+            listing.data.count(b'class="worker-contract-warning"'), 2
+        )
+        warning_rows = [
+            row.split(b"</tr>", 1)[0]
+            for row in listing.data.split(
+                b'<tr class="worker-contract-warning">'
+            )[1:]
+        ]
+        self.assertTrue(any(b"Vence hoy" in row for row in warning_rows))
+        self.assertTrue(any(b"Vence pronto" in row for row in warning_rows))
+        self.assertFalse(
+            any("Vence después".encode() in row for row in warning_rows)
+        )
+        for _, nombre, _, _ in expiration_cases:
+            self.assertIn(nombre.encode(), listing.data)
+
+        profile = self.client.get(
+            f"/trabajadores/{worker_ids['Vence pronto']}"
+        )
+        self.assertEqual(profile.status_code, 200)
+        self.assertIn(b"worker-contract-warning-hero", profile.data)
+        self.assertIn(b"vence en 15 d\xc3\xadas", profile.data)
 
     def test_payroll_and_employee_cannot_access_workers(self):
         self.create_payroll()
         self.login("1111222233", "2233")
         self.assertEqual(self.client.get("/trabajadores").status_code, 403)
+        self.assertEqual(self.client.get("/trabajadores/1").status_code, 403)
+        self.assertEqual(
+            self.client.get("/trabajadores/1/documentos/1").status_code,
+            403,
+        )
 
         self.client.post("/logout", data={"csrf_token": self.csrf_token()})
         self.create_employee()
         self.login("9876543210", "3210")
         self.assertEqual(self.client.get("/trabajadores").status_code, 403)
+        self.assertEqual(self.client.get("/trabajadores/1").status_code, 403)
+        self.assertEqual(
+            self.client.get("/trabajadores/1/documentos/1").status_code,
+            403,
+        )
 
     def test_workers_cannot_deactivate_the_last_admin_account(self):
         admin_id = self.create_admin()
@@ -1091,6 +1352,7 @@ class PortalTestCase(unittest.TestCase):
                 "cargo": "",
                 "area": "",
                 "fecha_ingreso": "",
+                "tipo_contrato": "Término indefinido",
                 "estado": "inactivo",
                 "telefono": "",
                 "correo": "admin@example.test",
@@ -1106,7 +1368,7 @@ class PortalTestCase(unittest.TestCase):
             ).fetchone()
         self.assertEqual(admin["active"], 1)
 
-    def test_workers_cannot_change_internal_email_or_deactivate_self(self):
+    def test_worker_edit_changes_personal_email_without_changing_corporate_login(self):
         th_id = self.create_th()
         self.login("1122334455", "4455")
 
@@ -1117,6 +1379,7 @@ class PortalTestCase(unittest.TestCase):
             "cargo": "",
             "area": "Talento Humano",
             "fecha_ingreso": "",
+            "tipo_contrato": "Término indefinido",
             "estado": "activo",
             "telefono": "",
             "correo": "otro@example.test",
@@ -1128,15 +1391,16 @@ class PortalTestCase(unittest.TestCase):
             f"/trabajadores/{th_id}/editar",
             data=payload,
         )
-        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.status_code, 302)
         with connection_scope() as connection:
             user = connection.execute(
-                "SELECT email, active FROM users WHERE id = ?", (th_id,)
+                "SELECT email, correo_personal, active FROM users WHERE id = ?",
+                (th_id,),
             ).fetchone()
         self.assertEqual(user["email"], "th@example.test")
+        self.assertEqual(user["correo_personal"], "otro@example.test")
         self.assertEqual(user["active"], 1)
 
-        payload["correo"] = "th@example.test"
         payload["estado"] = "inactivo"
         response = self.client.post(
             f"/trabajadores/{th_id}/editar",
@@ -1242,7 +1506,8 @@ class PortalTestCase(unittest.TestCase):
                         role TEXT NOT NULL CHECK (role IN ('admin', 'employee')),
                         password_hash TEXT NOT NULL,
                         active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
-                        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        salario INTEGER
                     )
                     """
                 )
@@ -1258,8 +1523,8 @@ class PortalTestCase(unittest.TestCase):
                 )
                 legacy_connection.execute(
                     """
-                    INSERT INTO users (cedula, nombre, role, password_hash)
-                    VALUES ('123456789', 'Admin legado', 'admin', 'hash-existente')
+                    INSERT INTO users (cedula, nombre, role, password_hash, salario)
+                    VALUES ('123456789', 'Admin legado', 'admin', 'hash-existente', 2500000)
                     """
                 )
                 legacy_connection.execute(
@@ -1275,7 +1540,7 @@ class PortalTestCase(unittest.TestCase):
             portal_db.init_db()
             with connection_scope() as connection:
                 admin = connection.execute(
-                    "SELECT cedula, role FROM users"
+                    "SELECT cedula, role, salario FROM users"
                 ).fetchone()
                 admin_password_state = connection.execute(
                     "SELECT must_change_password FROM users WHERE id = 1"
@@ -1303,6 +1568,7 @@ class PortalTestCase(unittest.TestCase):
                 ).fetchall()
             self.assertEqual(admin["cedula"], "123456789")
             self.assertEqual(admin["role"], "admin")
+            self.assertEqual(admin["salario"], 2500000)
             self.assertIn("area", {row["name"] for row in area_column})
             self.assertEqual(admin_password_state["must_change_password"], 0)
             self.assertEqual(permission["employee_id"], 1)
@@ -1326,14 +1592,23 @@ class PortalTestCase(unittest.TestCase):
                     password_hash TEXT NOT NULL,
                     active INTEGER NOT NULL DEFAULT 1,
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    area TEXT NOT NULL DEFAULT ''
+                    area TEXT NOT NULL DEFAULT '',
+                    email TEXT
                 )
                 """
             )
             existing_connection.execute(
                 """
-                INSERT INTO users (cedula, nombre, role, password_hash, area)
-                VALUES ('123456789', 'Admin existente', 'admin', 'hash', 'TH')
+                INSERT INTO users (cedula, nombre, role, password_hash, area, email)
+                VALUES ('123456789', 'Admin existente', 'admin', 'hash', 'TH',
+                        'admin@example.test')
+                """
+            )
+            existing_connection.execute(
+                """
+                INSERT INTO users (cedula, nombre, role, password_hash, area, email)
+                VALUES ('9876543210', 'Empleado existente', 'employee',
+                        'hash-empleado', 'Producción', 'personal@example.test')
                 """
             )
             existing_connection.commit()
@@ -1347,13 +1622,47 @@ class PortalTestCase(unittest.TestCase):
             with connection_scope() as connection:
                 user = connection.execute(
                     """
-                    SELECT cedula, nombre, area, must_change_password
+                    SELECT cedula, nombre, area, must_change_password,
+                           fecha_vencimiento_contrato, salario, email,
+                           correo_personal
                     FROM users WHERE id = 1
                     """
                 ).fetchone()
+                employee = connection.execute(
+                    "SELECT email, correo_personal FROM users WHERE cedula = ?",
+                    ("9876543210",),
+                ).fetchone()
             self.assertEqual(
                 tuple(user),
-                ("123456789", "Admin existente", "TH", 0),
+                (
+                    "123456789",
+                    "Admin existente",
+                    "TH",
+                    0,
+                    "",
+                    None,
+                    "admin@example.test",
+                    None,
+                ),
+            )
+            self.assertIsNone(employee["email"])
+            self.assertEqual(
+                employee["correo_personal"], "personal@example.test"
+            )
+            with connection_scope() as connection:
+                connection.execute(
+                    "UPDATE users SET email = ? WHERE cedula = ?",
+                    ("corporate@example.test", "9876543210"),
+                )
+            portal_db.init_db()
+            with connection_scope() as connection:
+                employee = connection.execute(
+                    "SELECT email, correo_personal FROM users WHERE cedula = ?",
+                    ("9876543210",),
+                ).fetchone()
+            self.assertEqual(employee["email"], "corporate@example.test")
+            self.assertEqual(
+                employee["correo_personal"], "personal@example.test"
             )
         finally:
             portal_db.DB_PATH = original_path

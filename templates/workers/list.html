@@ -13,7 +13,7 @@
 <section class="admin-link">
     <div class="worker-toolbar">
         <form method="get" action="{{ url_for('workers_index') }}" class="user-search-form">
-            <label for="worker-search">Buscar por cédula, nombre, cargo o área
+            <label for="worker-search">Buscar por cédula, nombre, cargo, área o correo personal
                 <input id="worker-search" name="buscar" type="search" maxlength="120"
                        value="{{ search }}" placeholder="Ej.: cédula o nombre">
             </label>
@@ -28,6 +28,13 @@
         {{ workers|length }} {{ "trabajador" if workers|length == 1 else "trabajadores" }}
         {% if search %}encontrados{% endif %}
     </p>
+    {% if expiration_warnings %}
+    <p class="worker-contract-warning-summary" role="status" aria-live="polite">
+        Alerta: {{ expiration_warnings|length }}
+        {{ "contrato vence" if expiration_warnings|length == 1 else "contratos vencen" }}
+        dentro de los próximos {{ contract_warning_days }} días.
+    </p>
+    {% endif %}
 
     {% if workers %}
     <div class="table-wrap worker-table-wrap" role="region"
@@ -41,9 +48,12 @@
                     <th>Cargo</th>
                     <th>Área</th>
                     <th>Ingreso</th>
+                    <th>Tipo de contrato</th>
+                    <th>Vencimiento</th>
+                    <th>Salario mensual</th>
                     <th>Estado</th>
                     <th>Teléfono</th>
-                    <th>Correo</th>
+                    <th>Correo personal</th>
                     <th>EPS</th>
                     <th>Pensión</th>
                     <th>Cesantías</th>
@@ -52,12 +62,34 @@
             </thead>
             <tbody>
                 {% for worker in workers %}
-                <tr>
+                <tr class="{{ 'worker-contract-warning' if worker['id'] in expiration_warnings else '' }}">
                     <td>{{ worker["cedula"] }}</td>
-                    <td><strong>{{ worker["nombre"] }}</strong></td>
+                    <td>
+                        <a class="worker-name-link"
+                           href="{{ url_for('workers_detail', worker_id=worker['id']) }}">
+                            <strong>{{ worker["nombre"] }}</strong>
+                        </a>
+                        {% if worker["id"] in expiration_warnings %}
+                        <span class="worker-contract-alert">
+                            Vence
+                            {% if expiration_warnings[worker["id"]] == 0 %}hoy
+                            {% elif expiration_warnings[worker["id"]] == 1 %}mañana
+                            {% else %}en {{ expiration_warnings[worker["id"]] }} días{% endif %}
+                        </span>
+                        {% endif %}
+                    </td>
                     <td>{{ worker["cargo"] or "—" }}</td>
                     <td>{{ worker["area"] or "—" }}</td>
                     <td>{{ worker["fecha_ingreso"] | fecha if worker["fecha_ingreso"] else "—" }}</td>
+                    <td>{{ worker["tipo_contrato"] or "—" }}</td>
+                    <td>
+                        {{ worker["fecha_vencimiento_contrato"] | fecha
+                           if worker["fecha_vencimiento_contrato"] else "—" }}
+                    </td>
+                    <td>
+                        {{ worker["salario"] | moneda_cop
+                           if worker["salario"] is not none else "—" }}
+                    </td>
                     <td>
                         <span class="status-badge {{ 'status-completed' if worker['estado'] == 'activo' else 'status-rejected' }}">
                             {{ "Activo" if worker["estado"] == "activo" else "Inactivo" }}
@@ -69,6 +101,10 @@
                     <td>{{ worker["entidad_pension"] or "—" }}</td>
                     <td>{{ worker["entidad_cesantias"] or "—" }}</td>
                     <td>
+                        <a class="button button-secondary worker-edit-button"
+                           href="{{ url_for('workers_detail', worker_id=worker['id']) }}">
+                            Ficha
+                        </a>
                         <a class="button button-secondary worker-edit-button"
                            href="{{ url_for('workers_edit', worker_id=worker['id']) }}">
                             Editar

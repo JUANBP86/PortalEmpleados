@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from flask import flash, g, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from portal.application import (
+from portal.settings import (
     CEDULA_PATTERN,
     DUMMY_PASSWORD_HASH,
     EMAIL_PATTERN,
@@ -12,8 +12,8 @@ from portal.application import (
     LOCKOUT_MINUTES,
     MAX_LOGIN_ATTEMPTS,
     app,
-    login_required,
 )
+from portal.security import login_required
 from portal_db import (
     clear_login_attempts,
     count_recent_failed_attempts,

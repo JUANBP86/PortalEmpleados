@@ -1,23 +1,46 @@
 @echo off
-setlocal
+setlocal EnableExtensions EnableDelayedExpansion
 pushd "%~dp0"
 
 if not exist ".venv\Scripts\python.exe" (
-    echo No se encontro el entorno virtual del portal.
-    echo Ejecute primero: py -m venv .venv
-    echo Luego instale dependencias con:
-    echo .venv\Scripts\python.exe -m pip install -r requirements.txt
-    popd
-    pause
-    exit /b 1
+    echo Creando entorno virtual e instalando dependencias...
+    py -3 -m venv ".venv"
+    if errorlevel 1 (
+        echo No se pudo crear el entorno virtual. Instale Python 3.10 o superior.
+        popd
+        pause
+        exit /b 1
+    )
+    ".venv\Scripts\python.exe" -m pip install --upgrade pip
+    ".venv\Scripts\python.exe" -m pip install -r "requirements.txt"
+    if errorlevel 1 (
+        echo No se pudieron instalar las dependencias.
+        popd
+        pause
+        exit /b 1
+    )
 )
 
 if not exist ".env" (
-    echo No se encontro el archivo .env.
-    echo Copie .env.example como .env y configure PORTAL_SECRET_KEY.
-    popd
-    pause
-    exit /b 1
+    echo Creando configuracion local .env...
+    set "PORTAL_SECRET_KEY="
+    for /f "delims=" %%S in ('.venv\Scripts\python.exe -c "import secrets; print(secrets.token_hex(32))"') do set "PORTAL_SECRET_KEY=%%S"
+    if not defined PORTAL_SECRET_KEY (
+        echo No se pudo generar PORTAL_SECRET_KEY.
+        popd
+        pause
+        exit /b 1
+    )
+    (
+        echo PORTAL_SECRET_KEY=!PORTAL_SECRET_KEY!
+        echo PORTAL_DB_PATH=instance/portal_th.db
+        echo PORTAL_PORT=8510
+        echo PORTAL_HOST=0.0.0.0
+        echo PORTAL_COOKIE_SECURE=false
+        echo PORTAL_EMPLOYEE_ONLY=false
+        echo SALIDAS_URL=http://localhost:8501/salidas
+        echo CAPACITACION_URL=http://localhost:8502
+    ) > ".env"
 )
 
 set "PORT=8510"

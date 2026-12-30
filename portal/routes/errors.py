@@ -2,7 +2,7 @@ from flask import flash, g, redirect, render_template, request, url_for
 from werkzeug.exceptions import RequestEntityTooLarge
 
 
-from portal.application import app
+from portal.settings import app
 
 
 @app.errorhandler(RequestEntityTooLarge)

@@ -3,18 +3,16 @@ from pathlib import Path
 
 from flask import abort, flash, g, redirect, render_template, request, send_file, url_for
 
-from portal.application import (
+from portal.settings import (
     EMPLOYEE_REQUEST_DOCUMENT_DIRECTORY,
     INCAPACITY_SUPPORT_DIRECTORY,
     PERMISSION_REASONS,
     SUPPORT_DIRECTORY,
     app,
-    fetch_permission_requests,
-    login_required,
-    role_required,
-    save_pdf_document,
-    valid_support_file,
 )
+from portal.security import login_required, role_required
+from portal.queue_helpers import fetch_permission_requests
+from portal.storage import save_pdf_document, valid_support_file
 from portal_db import (
     DatabaseError,
     connection_scope,

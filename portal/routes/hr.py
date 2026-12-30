@@ -3,16 +3,15 @@ import unicodedata
 
 from flask import abort, flash, g, redirect, render_template, request, url_for
 
-from portal.application import (
-    app,
+from portal.settings import app
+from portal.queue_helpers import (
     build_queue_conditions,
     fetch_permission_requests,
-    format_nombre_firma,
-    login_required,
     parse_queue_filters,
     queue_status_options,
-    role_required,
 )
+from portal.security import login_required, role_required
+from portal.template_filters import format_nombre_firma
 from portal_db import connection_scope, fetch_employee_service_requests, fetch_incapacity_requests
 
 

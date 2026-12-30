@@ -4,7 +4,8 @@ from datetime import date
 
 from flask import abort, make_response, render_template, request
 
-from portal.application import app, login_required, role_required
+from portal.security import login_required, role_required
+from portal.settings import app
 from portal_db import connection_scope
 
 

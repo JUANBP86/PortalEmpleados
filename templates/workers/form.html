@@ -41,6 +41,33 @@
                 <input id="worker-fecha-ingreso" name="fecha_ingreso" type="date"
                        value="{{ worker['fecha_ingreso'] }}">
             </label>
+            <label for="worker-tipo-contrato">Tipo de contrato
+                <select id="worker-tipo-contrato" name="tipo_contrato" required>
+                    <option value="">Seleccione un tipo de contrato</option>
+                    {% for contract_type in contract_types %}
+                    <option value="{{ contract_type }}"
+                            {{ "selected" if worker["tipo_contrato"] == contract_type }}>
+                        {{ contract_type }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label for="worker-fecha-vencimiento">Fecha de vencimiento del contrato
+                <input id="worker-fecha-vencimiento"
+                       name="fecha_vencimiento_contrato" type="date"
+                       value="{{ worker['fecha_vencimiento_contrato'] }}">
+                <span class="worker-document-hint">
+                    Opcional. Diligénciela si el contrato tiene fecha de finalización.
+                </span>
+            </label>
+            <label for="worker-salario">Salario mensual (COP)
+                <input id="worker-salario" name="salario" type="number"
+                       min="0" step="1" inputmode="numeric"
+                       value="{{ worker['salario'] }}">
+                <span class="worker-document-hint">
+                    Opcional. Ingrese el valor en pesos, sin puntos ni comas.
+                </span>
+            </label>
             <label for="worker-estado">Estado
                 <select id="worker-estado" name="estado" required>
                     <option value="activo" {{ "selected" if worker["estado"] == "activo" }}>Activo</option>
@@ -51,9 +78,12 @@
                 <input id="worker-telefono" name="telefono" type="tel" maxlength="30"
                        value="{{ worker['telefono'] }}">
             </label>
-            <label for="worker-correo">Correo
+            <label for="worker-correo">Correo personal
                 <input id="worker-correo" name="correo" type="email" maxlength="254"
                        value="{{ worker['correo'] }}">
+                <span class="worker-document-hint">
+                    Solo para contacto. Las cuentas con módulos internos usan su correo corporativo para ingresar.
+                </span>
             </label>
             <label for="worker-eps">EPS
                 <input id="worker-eps" name="eps" maxlength="120"

@@ -2,13 +2,13 @@ from flask import abort, flash, g, redirect, render_template, request, url_for
 
 from werkzeug.security import generate_password_hash
 
-from portal.application import (
+from portal.settings import (
     CEDULA_PATTERN,
     EMAIL_PATTERN,
     INTERNAL_LOGIN_MODULES,
-    admin_required,
     app,
 )
+from portal.security import admin_required
 from portal_db import (
     IntegrityError,
     connection_scope,

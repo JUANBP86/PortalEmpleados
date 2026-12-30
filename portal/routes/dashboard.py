@@ -3,7 +3,8 @@ from datetime import date
 
 from flask import g, redirect, render_template, request, session, url_for
 
-from portal.application import app, valid_module_url
+from portal.queue_helpers import valid_module_url
+from portal.settings import app
 from portal_db import connection_scope
 
 

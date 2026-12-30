@@ -1,0 +1,228 @@
+{% extends "base.html" %}
+{% block title %}Perfil de {{ worker["nombre"] }} | Portal{% endblock %}
+{% block content %}
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">GESTIÓN DE PERSONAL</p>
+        <h1>Perfil del trabajador</h1>
+        <p class="muted">Ficha completa e información laboral del trabajador.</p>
+    </div>
+    <a class="button button-secondary" href="{{ url_for('workers_index') }}">← Volver a trabajadores</a>
+</div>
+
+<section class="worker-profile-hero{% if expiration_warning_days is not none %} worker-contract-warning-hero{% endif %}"
+         aria-labelledby="worker-profile-name">
+    <div class="worker-profile-identity">
+        <span class="worker-profile-avatar" aria-hidden="true">{{ worker_initials }}</span>
+        <div class="worker-profile-heading">
+            <p class="eyebrow">EXPEDIENTE DE PERSONAL</p>
+            <h2 id="worker-profile-name">{{ worker["nombre"] }}</h2>
+            <p class="worker-profile-subtitle">
+                {{ worker["cargo"] or "Cargo pendiente" }}
+                <span aria-hidden="true">·</span>
+                {{ worker["area"] or "Área pendiente" }}
+            </p>
+            <div class="worker-profile-badges">
+                <span class="status-badge {{ 'status-completed' if worker['estado'] == 'activo' else 'status-rejected' }}">
+                    {{ "Activo" if worker["estado"] == "activo" else "Inactivo" }}
+                </span>
+                <span class="worker-role-badge">{{ role_label }}</span>
+            </div>
+            {% if expiration_warning_days is not none %}
+            <p class="worker-contract-alert worker-contract-alert-profile"
+               role="status" aria-live="polite">
+                Alerta: el contrato
+                {% if expiration_warning_days == 0 %}vence hoy
+                {% elif expiration_warning_days == 1 %}vence mañana
+                {% else %}vence en {{ expiration_warning_days }} días{% endif %}
+                ({{ worker["fecha_vencimiento_contrato"] | fecha }}).
+            </p>
+            {% endif %}
+        </div>
+    </div>
+    <a class="button button-primary"
+       href="{{ url_for('workers_edit', worker_id=worker['id']) }}">
+        Editar trabajador
+    </a>
+</section>
+
+<div class="worker-profile-grid">
+    <section class="admin-link worker-profile-card" aria-labelledby="worker-employment-heading">
+        <div class="worker-profile-card-heading">
+            <span class="worker-profile-icon" aria-hidden="true">01</span>
+            <div>
+                <p class="eyebrow">VINCULACIÓN</p>
+                <h2 id="worker-employment-heading">Información laboral</h2>
+            </div>
+        </div>
+        <dl class="worker-profile-data">
+            <div>
+                <dt>Cargo</dt>
+                <dd>{{ worker["cargo"] or "Pendiente" }}</dd>
+            </div>
+            <div>
+                <dt>Área o proceso</dt>
+                <dd>{{ worker["area"] or "Pendiente" }}</dd>
+            </div>
+            <div>
+                <dt>Fecha de ingreso</dt>
+                <dd>{{ worker["fecha_ingreso"] | fecha if worker["fecha_ingreso"] else "Pendiente" }}</dd>
+            </div>
+            <div>
+                <dt>Tipo de contrato</dt>
+                <dd>{{ worker["tipo_contrato"] or "Pendiente" }}</dd>
+            </div>
+            <div>
+                <dt>Vencimiento del contrato</dt>
+                <dd>
+                    {{ worker["fecha_vencimiento_contrato"] | fecha
+                       if worker["fecha_vencimiento_contrato"] else "No aplica" }}
+                </dd>
+            </div>
+            <div>
+                <dt>Salario mensual</dt>
+                <dd>
+                    {{ worker["salario"] | moneda_cop
+                       if worker["salario"] is not none else "No registrado" }}
+                </dd>
+            </div>
+            <div>
+                <dt>Estado</dt>
+                <dd>{{ "Activo" if worker["estado"] == "activo" else "Inactivo" }}</dd>
+            </div>
+            <div>
+                <dt>Acceso al portal</dt>
+                <dd>{{ role_label }}</dd>
+            </div>
+        </dl>
+    </section>
+
+    <section class="admin-link worker-profile-card" aria-labelledby="worker-contact-heading">
+        <div class="worker-profile-card-heading">
+            <span class="worker-profile-icon" aria-hidden="true">02</span>
+            <div>
+                <p class="eyebrow">IDENTIFICACIÓN</p>
+                <h2 id="worker-contact-heading">Datos de contacto</h2>
+            </div>
+        </div>
+        <dl class="worker-profile-data">
+            <div>
+                <dt>Cédula</dt>
+                <dd>{{ worker["cedula"] }}</dd>
+            </div>
+            <div>
+                <dt>Teléfono</dt>
+                <dd>{{ worker["telefono"] or "Pendiente" }}</dd>
+            </div>
+            <div class="worker-profile-data-wide">
+                <dt>Correo personal</dt>
+                <dd>{{ worker["correo"] or "Pendiente" }}</dd>
+            </div>
+        </dl>
+    </section>
+
+    <section class="admin-link worker-profile-card worker-profile-card-wide"
+             aria-labelledby="worker-affiliation-heading">
+        <div class="worker-profile-card-heading">
+            <span class="worker-profile-icon" aria-hidden="true">03</span>
+            <div>
+                <p class="eyebrow">SEGURIDAD SOCIAL</p>
+                <h2 id="worker-affiliation-heading">Afiliaciones</h2>
+            </div>
+        </div>
+        <dl class="worker-profile-data worker-profile-data-three">
+            <div>
+                <dt>EPS</dt>
+                <dd>{{ worker["eps"] or "Pendiente" }}</dd>
+            </div>
+            <div>
+                <dt>Entidad de pensión</dt>
+                <dd>{{ worker["entidad_pension"] or "Pendiente" }}</dd>
+            </div>
+            <div>
+                <dt>Entidad de cesantías</dt>
+                <dd>{{ worker["entidad_cesantias"] or "Pendiente" }}</dd>
+            </div>
+        </dl>
+    </section>
+</div>
+
+<section class="admin-link worker-documents-panel" aria-labelledby="worker-documents-heading">
+    <div class="worker-documents-heading">
+        <div>
+            <p class="eyebrow">DOCUMENTACIÓN LABORAL</p>
+            <h2 id="worker-documents-heading">Expediente documental</h2>
+            <p class="muted">
+                Los archivos se guardan en la carpeta local o NAS configurada para el portal.
+                Solo Admin y Talento Humano pueden consultarlos.
+            </p>
+        </div>
+    </div>
+
+    <form class="worker-document-upload"
+          method="post"
+          action="{{ url_for('worker_document_upload', worker_id=worker['id']) }}"
+          enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="worker-document-folder">Carpeta
+            <select id="worker-document-folder" name="folder_key" required>
+                {% for folder in document_folders %}
+                <option value="{{ folder['key'] }}">
+                    {{ folder["name"] }}{{ " · Restringida a Admin y TH" if folder["restricted"] }}
+                </option>
+                {% endfor %}
+            </select>
+        </label>
+        <label for="worker-document-file">Archivo
+            <input id="worker-document-file" name="document" type="file"
+                   accept=".pdf,.jpg,.jpeg,.png" required>
+            <span class="worker-document-hint">PDF, JPG o PNG; máximo 9 MB.</span>
+        </label>
+        <button class="button button-primary" type="submit">Cargar documento</button>
+    </form>
+
+    <div class="worker-document-folders">
+        {% for folder in document_folders %}
+        <details class="worker-document-folder">
+            <summary>
+                <span class="worker-folder-icon" aria-hidden="true">
+                    {{ "🔒" if folder["restricted"] else "📁" }}
+                </span>
+                <span class="worker-folder-copy">
+                    <strong>{{ folder["name"] }}</strong>
+                    <span>
+                        {{ folder["documents"]|length }}
+                        {{ "documento" if folder["documents"]|length == 1 else "documentos" }}
+                        {% if folder["restricted"] %} · Acceso restringido a Admin y TH{% endif %}
+                    </span>
+                </span>
+                <span class="worker-folder-chevron" aria-hidden="true">⌄</span>
+            </summary>
+            <div class="worker-document-list">
+                {% if folder["documents"] %}
+                {% for document in folder["documents"] %}
+                <div class="worker-document-item">
+                    <div class="worker-document-file-info">
+                        <strong>{{ document["original_name"] }}</strong>
+                        <span>
+                            {{ document["uploaded_at"] | fecha }}
+                            · {{ (document["file_size"] / 1024)|round|int }} KB
+                        </span>
+                    </div>
+                    <a class="button button-secondary worker-edit-button"
+                       href="{{ url_for('worker_document_download',
+                                        worker_id=worker['id'],
+                                        document_id=document['id']) }}">
+                        Descargar
+                    </a>
+                </div>
+                {% endfor %}
+                {% else %}
+                <p class="muted worker-document-empty">Todavía no hay documentos en esta carpeta.</p>
+                {% endif %}
+            </div>
+        </details>
+        {% endfor %}
+    </div>
+</section>
+{% endblock %}
